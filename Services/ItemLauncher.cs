@@ -5,6 +5,10 @@ using MacDockLauncher.Models;
 
 namespace MacDockLauncher.Services;
 
+/// <summary>
+/// Dock登録アイテム（アプリ・ショートカット・ClickOnce・フォルダ・URL）の起動、
+/// 起動履歴の自動記録、およびエクスプローラーでの場所表示を行うサービスです。
+/// </summary>
 public static class ItemLauncher
 {
     public static void Launch(DockItem item, bool forceAdmin = false)

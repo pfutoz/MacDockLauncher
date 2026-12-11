@@ -28,7 +28,13 @@
                 <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.35" Color="#000000"/>
             </Border.Effect>
 
-            <StackPanel x:Name="ItemsPanel" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            <ScrollViewer x:Name="DockScrollViewer"
+                          HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Hidden"
+                          CanContentScroll="False"
+                          PreviewMouseWheel="DockScrollViewer_PreviewMouseWheel">
+                <StackPanel x:Name="ItemsPanel" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </ScrollViewer>
         </Border>
     </Grid>
 </Window>

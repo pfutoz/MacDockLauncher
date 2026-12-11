@@ -6,7 +6,8 @@
         Width="640"
         Height="620"
         WindowStartupLocation="CenterScreen"
-        Background="#F8FAFC">
+        Background="#F8FAFC"
+        PreviewKeyDown="Window_PreviewKeyDown">
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
@@ -80,7 +81,7 @@
 
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="ホバー最大拡大率" VerticalAlignment="Center" Margin="0,0,0,10"/>
                             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
-                                <Slider x:Name="MagSlider" Width="220" Minimum="1.0" Maximum="2.2" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="Slider_ValueChanged"/>
+                                <Slider x:Name="MagSlider" Width="220" Minimum="1.0" Maximum="4.5" TickFrequency="0.1" IsSnapToTickEnabled="True" ValueChanged="Slider_ValueChanged"/>
                                 <TextBlock x:Name="MagText" Margin="10,0,0,0" VerticalAlignment="Center" Width="60"/>
                             </StackPanel>
 
@@ -118,7 +119,7 @@
                         <Button Content="↑ 上へ" Margin="0,0,6,6" Style="{StaticResource ModernButton}" Click="MoveUpBtn_Click"/>
                         <Button Content="↓ 下へ" Margin="0,0,6,6" Style="{StaticResource ModernButton}" Click="MoveDownBtn_Click"/>
                         <Button Content="削除" Margin="0,0,6,6" Style="{StaticResource ModernButton}" Click="DeleteItemBtn_Click"/>
-                        <Button Content="✨ デフォルトプリセット読込" Margin="0,0,0,6" Style="{StaticResource ModernButton}" Click="LoadPresetBtn_Click"/>
+                        <Button Content="✨ Windows便利ツール読込" Margin="0,0,0,6" Style="{StaticResource ModernButton}" Click="LoadPresetBtn_Click"/>
                     </WrapPanel>
                 </Grid>
             </TabItem>
@@ -204,10 +205,21 @@
             </TabItem>
         </TabControl>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" Click="CancelBtn_Click"/>
-            <Button Content="適用して閉じる" Style="{StaticResource PrimaryButton}" Click="SaveBtn_Click"/>
-        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,14,0,0">
+            <!-- 隠し機能トリガー: バージョン表記を5回連続クリック（または Ctrl+Shift+O）で院内ツール自動登録 -->
+            <TextBlock x:Name="VersionLabel"
+                       DockPanel.Dock="Left"
+                       Text="MacDockLauncher v1.1.0"
+                       VerticalAlignment="Center"
+                       Foreground="#94A3B8"
+                       FontSize="11.5"
+                       Cursor="Hand"
+                       MouseLeftButtonUp="VersionLabel_MouseLeftButtonUp"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" Click="CancelBtn_Click"/>
+                <Button Content="適用して閉じる" Style="{StaticResource PrimaryButton}" Click="SaveBtn_Click"/>
+            </StackPanel>
+        </DockPanel>
     </Grid>
 </Window>
 

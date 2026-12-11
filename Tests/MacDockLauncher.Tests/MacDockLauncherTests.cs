@@ -212,7 +212,7 @@ public class RecentAndGroupTests
     }
 
     [Fact]
-    public void DefaultPreset_BuildsGroupsAndSkipsMissingApps()
+    public void StandardPreset_BuildsWindowsToolsWithoutInternalHospitalItems()
     {
         var fakeApps = new[]
         {
@@ -221,22 +221,55 @@ public class RecentAndGroupTests
             new InstalledAppEntry { Title = "秀丸", ShortcutPath = @"C:\fake\Hidemaru.lnk" }
         };
 
-        var items = DefaultPresetService.BuildDefaultItems(fakeApps);
+        var items = DefaultPresetService.BuildStandardItems(fakeApps);
 
         DockItem? office = items.Find(x => x.Type == DockItemType.Group && x.Title == "MS Office");
         Assert.NotNull(office);
         Assert.Equal(2, office!.Children.Count);
 
-        DockItem? onokai = items.Find(x => x.Type == DockItemType.Group && x.Title == "小野会");
-        Assert.NotNull(onokai);
-        Assert.Contains(onokai!.Children, c => c.TargetPath == "http://192.168.1.16/man/");
+        // 標準プリセットには院内専用ツール（小野会）が含まれないこと
+        Assert.Null(items.Find(x => x.Title == "小野会"));
 
         DockItem? dev = items.Find(x => x.Type == DockItemType.Group && x.Title == "開発");
         Assert.NotNull(dev);
         Assert.Contains(dev!.Children, c => c.Title == "秀丸エディタ");
 
-        Assert.NotNull(items.Find(x => x.Type == DockItemType.Group && x.Title == "設定"));
+        Assert.NotNull(items.Find(x => x.Type == DockItemType.Group && x.Title == "設定・管理"));
         Assert.NotNull(items.Find(x => x.Type == DockItemType.Group && x.Title == "Classic"));
+    }
+
+    [Fact]
+    public void HiddenHospitalPreset_AppendsOnokaiGroupWithoutDuplication()
+    {
+        var items = DefaultPresetService.BuildStandardItems(Array.Empty<InstalledAppEntry>());
+        int addedFirst = DefaultPresetService.AppendInternalHospitalItems(items, Array.Empty<InstalledAppEntry>());
+        int addedSecond = DefaultPresetService.AppendInternalHospitalItems(items, Array.Empty<InstalledAppEntry>());
+
+        Assert.True(addedFirst >= 1);
+        Assert.Equal(0, addedSecond);
+
+        DockItem? onokai = items.Find(x => x.Type == DockItemType.Group && x.Title == "小野会");
+        Assert.NotNull(onokai);
+        Assert.Contains(onokai!.Children, c => c.TargetPath == "http://192.168.1.16/man/");
+    }
+
+    [Fact]
+    public void DockLayoutCalculator_ShrinksThenEnablesScrollOnOverflow()
+    {
+        // 余裕あり: 設定サイズ維持・スクロール不要
+        var normal = DockLayoutCalculator.Calculate(screenExtentDip: 1920, iconCount: 10, separatorCount: 1, baseIconSize: 48, maxMagnification: 1.65);
+        Assert.Equal(48, normal.EffectiveIconSize);
+        Assert.False(normal.NeedsScroll);
+
+        // やや過多: 自動縮小してスクロール不要で収める
+        var shrunk = DockLayoutCalculator.Calculate(screenExtentDip: 1280, iconCount: 24, separatorCount: 2, baseIconSize: 48, maxMagnification: 1.65);
+        Assert.True(shrunk.EffectiveIconSize < 48 && shrunk.EffectiveIconSize >= DockLayoutCalculator.MinIconSize);
+        Assert.False(shrunk.NeedsScroll);
+
+        // 極端に大量: 最小サイズ(24px)固定＋スクロール有効
+        var scroll = DockLayoutCalculator.Calculate(screenExtentDip: 1280, iconCount: 60, separatorCount: 2, baseIconSize: 48, maxMagnification: 1.65);
+        Assert.Equal(DockLayoutCalculator.MinIconSize, scroll.EffectiveIconSize);
+        Assert.True(scroll.NeedsScroll);
     }
 }
 

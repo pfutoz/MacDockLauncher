@@ -17,6 +17,18 @@ using Forms = System.Windows.Forms;
 
 namespace MacDockLauncher.Views;
 
+/// <summary>
+/// Mac Dock風のメインランチャーウィンドウです。
+/// <para>
+/// 主な役割:
+/// ・画面4辺（上/下/左/右）への配置とDPIスケーリングを考慮した座標計算
+/// ・画面端マウスオーバーでのスライド出現／離脱時の自動収納アニメーション
+/// ・16ms補間による滑らかなMac風アイコン拡大（Magnification）
+/// ・アイテム数超過時の自動縮小スケーリング＋マウスホイールスクロール回避策
+/// ・外部ファイル／URLのドラッグ＆ドロップ登録、およびDock内ドラッグ並び替え
+/// ・Alt+Tab一覧から隠すための Win32 WS_EX_TOOLWINDOW 拡張スタイル適用
+/// </para>
+/// </summary>
 public partial class DockWindow : Window
 {
     private const string ReorderFormat = "MacDockLauncher.ReorderItem";
@@ -31,11 +43,15 @@ public partial class DockWindow : Window
     private readonly List<DockItemVisual> _visuals = new();
 
     private DockConfig _config;
+    private DockLayoutMetrics _layoutMetrics = new(48.0, 1.65, 1600.0, false);
     private bool _isShown;
     private bool _isAnimatingOut;
     private bool _isDraggingInternal;
     private Point _dragStartPoint;
     private DockItem? _dragCandidate;
+    private Border? _dragSourceBorder;
+    private Border? _dropHighlightBorder;
+    private bool _dropInsertAfter;
     private Drawing.Point? _lastCursorPhysical;
     private DockPopupWindow? _activePopup;
     private RecentCenterWindow? _recentWindow;
@@ -195,6 +211,10 @@ public partial class DockWindow : Window
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         ItemsPanel.Orientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical;
 
+        // 対象ディスプレイの主軸幅（高さ）に基づき、画面に収まる実効アイコンサイズ＆スクロール要否を算出
+        UpdateLayoutMetrics();
+        ApplyScrollViewportConstraints(isHorizontal);
+
         if (_config.Items.Count == 0)
         {
             var hint = new TextBlock
@@ -254,8 +274,8 @@ public partial class DockWindow : Window
             Fill = sepBrush,
             RadiusX = 1,
             RadiusY = 1,
-            Width = isHorizontal ? 2 : _config.BaseIconSize * 0.72,
-            Height = isHorizontal ? _config.BaseIconSize * 0.72 : 2,
+            Width = isHorizontal ? 2 : _layoutMetrics.EffectiveIconSize * 0.72,
+            Height = isHorizontal ? _layoutMetrics.EffectiveIconSize * 0.72 : 2,
             Margin = isHorizontal ? new Thickness(7, 4, 7, 4) : new Thickness(4, 7, 4, 7),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -264,7 +284,7 @@ public partial class DockWindow : Window
 
     private DockItemVisual CreateRecentStackVisual(bool isHorizontal)
     {
-        double baseSize = _config.BaseIconSize;
+        double baseSize = _layoutMetrics.EffectiveIconSize;
         var dummyItem = new DockItem { Id = "__RECENT_STACK__", Type = DockItemType.Group, Title = "最近使ったファイル・サーバー" };
 
         var img = new Image
@@ -316,8 +336,8 @@ public partial class DockWindow : Window
             Fill = sepBrush,
             RadiusX = 1,
             RadiusY = 1,
-            Width = isHorizontal ? 2 : _config.BaseIconSize * 0.72,
-            Height = isHorizontal ? _config.BaseIconSize * 0.72 : 2,
+            Width = isHorizontal ? 2 : _layoutMetrics.EffectiveIconSize * 0.72,
+            Height = isHorizontal ? _layoutMetrics.EffectiveIconSize * 0.72 : 2,
             Margin = isHorizontal ? new Thickness(6, 4, 6, 4) : new Thickness(4, 6, 4, 6),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -331,7 +351,7 @@ public partial class DockWindow : Window
 
     private DockItemVisual CreateItemVisual(DockItem item, bool isHorizontal)
     {
-        double baseSize = _config.BaseIconSize;
+        double baseSize = _layoutMetrics.EffectiveIconSize;
         var img = new Image
         {
             Source = IconExtractor.GetIcon(item),
@@ -385,6 +405,7 @@ public partial class DockWindow : Window
         container.PreviewMouseMove += ItemContainer_PreviewMouseMove;
         container.MouseLeftButtonUp += ItemContainer_MouseLeftButtonUp;
         container.DragOver += ItemContainer_DragOver;
+        container.DragLeave += ItemContainer_DragLeave;
         container.Drop += ItemContainer_Drop;
         container.AllowDrop = true;
 
@@ -455,8 +476,8 @@ public partial class DockWindow : Window
         double[] targetSizes = MagnificationCalculator.CalculateSizes(
             centers,
             localMouseAxis,
-            _config.BaseIconSize,
-            _config.MaxMagnification,
+            _layoutMetrics.EffectiveIconSize,
+            _layoutMetrics.EffectiveMaxMagnification,
             _config.EnableMagnification);
 
         bool anyChanged = false;
@@ -536,12 +557,80 @@ public partial class DockWindow : Window
 
     private void ResetIconSizesImmediate()
     {
+        double baseSize = _layoutMetrics.EffectiveIconSize;
         foreach (DockItemVisual v in _visuals)
         {
-            v.CurrentSize = _config.BaseIconSize;
-            v.Image.Width = _config.BaseIconSize;
-            v.Image.Height = _config.BaseIconSize;
+            v.CurrentSize = baseSize;
+            v.Image.Width = baseSize;
+            v.Image.Height = baseSize;
         }
+    }
+
+    /// <summary>
+    /// 現在のディスプレイサイズとアイテム数から、画面内へ収めるための実効アイコンサイズ・スクロール要否を算出します。
+    /// </summary>
+    private void UpdateLayoutMetrics()
+    {
+        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
+        double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+
+        bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+        double screenExtent = isHorizontal
+            ? screen.Bounds.Width / scaleX
+            : screen.Bounds.Height / scaleY;
+
+        int iconCount = _config.Items.Count(x => x.Type != DockItemType.Separator) + (_config.ShowRecentStack ? 1 : 0);
+        int sepCount = _config.Items.Count(x => x.Type == DockItemType.Separator) + (_config.ShowRecentStack && _config.Items.Count > 0 ? 1 : 0);
+
+        _layoutMetrics = DockLayoutCalculator.Calculate(
+            screenExtent,
+            iconCount,
+            sepCount,
+            _config.BaseIconSize,
+            _config.MaxMagnification);
+    }
+
+    /// <summary>
+    /// アイコンが画面端をはみ出さないよう ScrollViewer の最大幅・最大高さを画面の92%に制限します。
+    /// </summary>
+    private void ApplyScrollViewportConstraints(bool isHorizontal)
+    {
+        double maxExtent = Math.Max(200.0, _layoutMetrics.MaxContainerExtent - 40.0);
+        if (isHorizontal)
+        {
+            DockScrollViewer.MaxWidth = maxExtent;
+            DockScrollViewer.MaxHeight = double.PositiveInfinity;
+        }
+        else
+        {
+            DockScrollViewer.MaxWidth = double.PositiveInfinity;
+            DockScrollViewer.MaxHeight = maxExtent;
+        }
+    }
+
+    /// <summary>
+    /// アイコンが大量登録されてスクロールが必要な場合、マウスホイールで横（または縦）へ滑らかにスクロールします。
+    /// </summary>
+    private void DockScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_layoutMetrics.NeedsScroll)
+        {
+            return;
+        }
+
+        bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+        double step = -e.Delta * 0.65;
+        if (isHorizontal)
+        {
+            DockScrollViewer.ScrollToHorizontalOffset(DockScrollViewer.HorizontalOffset + step);
+        }
+        else
+        {
+            DockScrollViewer.ScrollToVerticalOffset(DockScrollViewer.VerticalOffset + step);
+        }
+        e.Handled = true;
     }
 
     private void RepositionWindow()
@@ -618,6 +707,13 @@ public partial class DockWindow : Window
         {
             _isDraggingInternal = true;
             _edgeMonitor.IsPaused = true;
+            _dragSourceBorder = sender as Border;
+            if (_dragSourceBorder is not null)
+            {
+                // ドラッグ元のアイコンを半透明にして移動中であることを視覚化
+                _dragSourceBorder.Opacity = 0.4;
+            }
+
             try
             {
                 var data = new DataObject(ReorderFormat, _dragCandidate.Id);
@@ -625,6 +721,12 @@ public partial class DockWindow : Window
             }
             finally
             {
+                ClearDropHighlight();
+                if (_dragSourceBorder is not null)
+                {
+                    _dragSourceBorder.Opacity = 1.0;
+                    _dragSourceBorder = null;
+                }
                 _isDraggingInternal = false;
                 _dragCandidate = null;
                 _edgeMonitor.IsPaused = false;
@@ -716,10 +818,69 @@ public partial class DockWindow : Window
         }
     }
 
-    private void ItemContainer_DragOver(object sender, DragEventArgs e) => Window_DragOver(sender, e);
+    private void ItemContainer_DragOver(object sender, DragEventArgs e)
+    {
+        Window_DragOver(sender, e);
+
+        // 内部並び替えドラッグ中: カーソルがアイコンの前半/後半どちらにあるかを判定し挿入位置ラインを表示
+        if (e.Data.GetDataPresent(ReorderFormat) && sender is Border targetBorder && targetBorder.Tag is DockItem targetItem)
+        {
+            string? sourceId = e.Data.GetData(ReorderFormat) as string;
+            if (!string.IsNullOrEmpty(sourceId) && sourceId != targetItem.Id)
+            {
+                bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+                Point pt = e.GetPosition(targetBorder);
+                bool insertAfter = isHorizontal
+                    ? pt.X >= targetBorder.ActualWidth / 2.0
+                    : pt.Y >= targetBorder.ActualHeight / 2.0;
+
+                ShowDropHighlight(targetBorder, isHorizontal, insertAfter);
+            }
+            else
+            {
+                ClearDropHighlight();
+            }
+        }
+    }
+
+    private void ItemContainer_DragLeave(object sender, DragEventArgs e)
+    {
+        if (ReferenceEquals(sender, _dropHighlightBorder))
+        {
+            ClearDropHighlight();
+        }
+    }
+
+    private void ShowDropHighlight(Border targetBorder, bool isHorizontal, bool insertAfter)
+    {
+        if (!ReferenceEquals(_dropHighlightBorder, targetBorder))
+        {
+            ClearDropHighlight();
+            _dropHighlightBorder = targetBorder;
+        }
+
+        _dropInsertAfter = insertAfter;
+        targetBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248)); // 鮮やかなシアン挿入ライン
+        targetBorder.BorderThickness = isHorizontal
+            ? (insertAfter ? new Thickness(0, 0, 3.5, 0) : new Thickness(3.5, 0, 0, 0))
+            : (insertAfter ? new Thickness(0, 0, 0, 3.5) : new Thickness(0, 3.5, 0, 0));
+    }
+
+    private void ClearDropHighlight()
+    {
+        if (_dropHighlightBorder is not null)
+        {
+            _dropHighlightBorder.BorderBrush = Brushes.Transparent;
+            _dropHighlightBorder.BorderThickness = new Thickness(0);
+            _dropHighlightBorder = null;
+        }
+    }
 
     private void ItemContainer_Drop(object sender, DragEventArgs e)
     {
+        bool insertAfter = _dropInsertAfter;
+        ClearDropHighlight();
+
         if (e.Data.GetDataPresent(ReorderFormat) &&
             sender is FrameworkElement fe &&
             fe.Tag is DockItem targetItem)
@@ -733,7 +894,12 @@ public partial class DockWindow : Window
                 {
                     DockItem moved = _config.Items[srcIdx];
                     _config.Items.RemoveAt(srcIdx);
-                    _config.Items.Insert(dstIdx, moved);
+
+                    // RemoveAt後のインデックスずれを補正しつつ、前半(前)/後半(後ろ)へ正確に挿入
+                    int newDst = _config.Items.FindIndex(x => x.Id == targetItem.Id);
+                    int insertIdx = insertAfter ? newDst + 1 : newDst;
+                    insertIdx = Math.Clamp(insertIdx, 0, _config.Items.Count);
+                    _config.Items.Insert(insertIdx, moved);
                     SaveAndRefresh();
                 }
             }

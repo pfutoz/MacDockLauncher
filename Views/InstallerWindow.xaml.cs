@@ -10,6 +10,14 @@ using Microsoft.Win32;
 
 namespace MacDockLauncher.Views;
 
+/// <summary>
+/// MacDockLauncher の自己完結型GUIインストーラ／アンインストーラウィンドウです。
+/// <para>
+/// ファイル名に "Setup" を含む場合（MacDockLauncher_Setup.exe）または --install 引数で起動すると
+/// 本セットアップ画面が開き、%LocalAppData%\Programs\MacDockLauncher へのコピー・ショートカット作成・
+/// スタートアップ登録・Windows「アプリと機能」へのアンインストール情報登録を管理者権限なしで実行します。
+/// </para>
+/// </summary>
 public partial class InstallerWindow : Window
 {
     private const string AppName = "MacDockLauncher";

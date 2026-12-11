@@ -21,6 +21,8 @@ public partial class SettingsWindow : Window
     private readonly Action<DockConfig> _onSaved;
     private readonly DockConfig _workingConfig;
     private List<InstalledAppRow> _allInstalledApps = new();
+    private int _secretClickCount;
+    private DateTime _lastSecretClickUtc = DateTime.MinValue;
 
     public SettingsWindow(ConfigService configService, DockConfig currentConfig, Action<DockConfig> onSaved)
     {
@@ -199,8 +201,8 @@ public partial class SettingsWindow : Window
     {
         MessageBoxResult res = MessageBox.Show(
             this,
-            "現在の登録アイテム一覧を、このPCにインストールされているアプリを自動検出した\n「デフォルトプリセット（ダウンロード / MALL3 / MS Office / 小野会 / 開発 / 設定 / Classic / RDT / OBS / Everything / Paint）」\nで置き換えますか？",
-            "デフォルトプリセット読込",
+            "現在の登録アイテム一覧を、このPCにインストールされているWindows便利ツール・フォルダを自動検出した\n「標準プリセット（ダウンロード / MS Office / 開発 / 設定・管理 / Classic / RDT / Snipping Tool / 電卓 / メモ帳 / Paint / OBS / Everything）」\nで置き換えますか？",
+            "Windows便利ツール プリセット読込",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
@@ -209,10 +211,74 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _workingConfig.Items = DefaultPresetService.BuildDefaultItems();
+        _workingConfig.Items = DefaultPresetService.BuildStandardItems();
         IconExtractor.ClearCache();
         RefreshItemsList();
-        MessageBox.Show(this, "デフォルトプリセットを読み込みました。「適用して閉じる」でDockへ反映されます。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(this, "Windows便利ツール プリセットを読み込みました。「適用して閉じる」でDockへ反映されます。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>
+    /// 【隠し機能トリガー①】画面左下のバージョン表記を2秒以内に5回連続クリックすると院内ツール登録を発動します。
+    /// </summary>
+    private void VersionLabel_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        DateTime now = DateTime.UtcNow;
+        if ((now - _lastSecretClickUtc).TotalSeconds > 2.0)
+        {
+            _secretClickCount = 0;
+        }
+
+        _lastSecretClickUtc = now;
+        _secretClickCount++;
+
+        if (_secretClickCount >= 5)
+        {
+            _secretClickCount = 0;
+            TriggerInternalHospitalPreset();
+        }
+    }
+
+    /// <summary>
+    /// 【隠し機能トリガー②】設定画面で Ctrl + Shift + O を押すと院内ツール登録を発動します。
+    /// </summary>
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.O &&
+            (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            e.Handled = true;
+            TriggerInternalHospitalPreset();
+        }
+    }
+
+    /// <summary>
+    /// 【隠し機能本体】院内専用ツール群（MALL3 ClickOnce本体・小野会 192.168.1.16 院内Web群）を現在の設定へ追加します。
+    /// </summary>
+    private void TriggerInternalHospitalPreset()
+    {
+        MessageBoxResult res = MessageBox.Show(
+            this,
+            "🏥 院内専用ツールプリセット（小野会 192.168.1.16 アプリ群 ＋ MALL3）をDockへ追加しますか？",
+            "院内ツール自動登録（隠し機能）",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information);
+
+        if (res != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        int added = DefaultPresetService.AppendInternalHospitalItems(_workingConfig.Items);
+        IconExtractor.ClearCache();
+        RefreshItemsList();
+        MessageBox.Show(
+            this,
+            added > 0
+                ? $"院内専用ツール（{added} 項目）を追加しました。「適用して閉じる」でDockへ反映されます。"
+                : "院内専用ツールはすでに登録済みです。",
+            "完了",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
     }
 
     private void AddAppBtn_Click(object sender, RoutedEventArgs e)

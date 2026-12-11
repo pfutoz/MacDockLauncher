@@ -11,6 +11,13 @@ using MacDockLauncher.Models;
 
 namespace MacDockLauncher.Services;
 
+/// <summary>
+/// 登録アイテム（アプリ・フォルダ・URL・グループ・特殊シェル）のアイコンを抽出・生成・メモリキャッシュするサービスです。
+/// <para>
+/// Win32 API の SHGetFileInfo + SHGetImageList (SHIL_EXTRALARGE: 48x48) を優先使用して高解像度アイコンを取得し、
+/// 取得できない場合は 32x32 LargeIcon やWPFベクターバッジアイコンへ安全にフォールバックします。
+/// </para>
+/// </summary>
 public static class IconExtractor
 {
     private static readonly ConcurrentDictionary<string, ImageSource> Cache = new(StringComparer.OrdinalIgnoreCase);
@@ -253,30 +260,33 @@ public static class IconExtractor
     {
         try
         {
-            // まず高解像度（48x48 ExtraLarge）のシステムイメージリストから取得を試みる
+            // まず超高解像度（256x256 JUMBO）→ 次に 48x48 ExtraLarge の順でシステムイメージリストから取得
             var shfi = new SHFILEINFO();
             uint flags = SHGFI_SYSICONINDEX;
             IntPtr res = SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf(shfi), flags);
             if (res != IntPtr.Zero)
             {
-                Guid iidImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
-                if (SHGetImageList(SHIL_EXTRALARGE, ref iidImageList, out IImageList? imageList) == 0 && imageList is not null)
+                foreach (int shil in new[] { SHIL_JUMBO, SHIL_EXTRALARGE })
                 {
-                    IntPtr hIcon = IntPtr.Zero;
-                    try
+                    Guid iidImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
+                    if (SHGetImageList(shil, ref iidImageList, out IImageList? imageList) == 0 && imageList is not null)
                     {
-                        if (imageList.GetIcon(shfi.iIcon, ILD_TRANSPARENT, ref hIcon) == 0 && hIcon != IntPtr.Zero)
+                        IntPtr hIcon = IntPtr.Zero;
+                        try
                         {
-                            return ConvertHIconToImageSource(hIcon);
+                            if (imageList.GetIcon(shfi.iIcon, ILD_TRANSPARENT, ref hIcon) == 0 && hIcon != IntPtr.Zero)
+                            {
+                                return ConvertHIconToImageSource(hIcon);
+                            }
                         }
-                    }
-                    finally
-                    {
-                        if (hIcon != IntPtr.Zero)
+                        finally
                         {
-                            DestroyIcon(hIcon);
+                            if (hIcon != IntPtr.Zero)
+                            {
+                                DestroyIcon(hIcon);
+                            }
+                            Marshal.ReleaseComObject(imageList);
                         }
-                        Marshal.ReleaseComObject(imageList);
                     }
                 }
             }
@@ -349,6 +359,7 @@ public static class IconExtractor
     private const uint SHGFI_LARGEICON = 0x000000000;
     private const uint SHGFI_SYSICONINDEX = 0x000004000;
     private const int SHIL_EXTRALARGE = 0x2;
+    private const int SHIL_JUMBO = 0x4;
     private const int ILD_TRANSPARENT = 0x00000001;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

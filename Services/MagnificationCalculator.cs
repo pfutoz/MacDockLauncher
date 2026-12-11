@@ -29,9 +29,9 @@ public static class MagnificationCalculator
             return result;
         }
 
-        double clampedMag = Math.Clamp(maxMagnification, 1.0, 2.5);
-        // 影響半径: 約2.6アイコン分（両隣がなだらかに連動するMac Dock風カーブ）
-        double influenceRadius = baseSize * 2.6;
+        double clampedMag = Math.Clamp(maxMagnification, 1.0, 4.5);
+        // 影響半径: 約2.6〜3.4アイコン分（高倍率ほど両隣もダイナミックに波打つMac Dock風カーブ）
+        double influenceRadius = baseSize * (2.6 + Math.Max(0.0, clampedMag - 1.5) * 0.3);
         double mouse = mousePosition.Value;
 
         for (int i = 0; i < itemCenters.Length; i++)

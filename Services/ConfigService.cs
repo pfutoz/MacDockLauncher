@@ -6,6 +6,13 @@ using MacDockLauncher.Models;
 
 namespace MacDockLauncher.Services;
 
+/// <summary>
+/// Dock設定ファイル（dock_config.json）の読み込み・保存・エクスポート・インポートを担うサービスです。
+/// <para>
+/// ポータブル運用を優先し、実行ファイルと同じフォルダに書き込み可能であれば同フォルダに保存します。
+/// Program Files等の書き込み不可領域では自動的に %AppData%\MacDockLauncher\dock_config.json へフォールバックします。
+/// </para>
+/// </summary>
 public sealed class ConfigService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -104,7 +111,7 @@ public sealed class ConfigService
     private static void Normalize(DockConfig config)
     {
         config.BaseIconSize = Math.Clamp(config.BaseIconSize, 28.0, 96.0);
-        config.MaxMagnification = Math.Clamp(config.MaxMagnification, 1.0, 2.4);
+        config.MaxMagnification = Math.Clamp(config.MaxMagnification, 1.0, 4.5);
         config.ShowDelayMs = Math.Clamp(config.ShowDelayMs, 0, 2000);
         config.HideDelayMs = Math.Clamp(config.HideDelayMs, 50, 5000);
         config.BackgroundOpacity = Math.Clamp(config.BackgroundOpacity, 0.25, 0.98);

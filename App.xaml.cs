@@ -65,6 +65,17 @@ public partial class App : Application
         _configService = new ConfigService();
         _config = _configService.Load();
 
+        // 【隠し機能トリガー③】起動引数 --onokai が指定された場合、院内専用ツール群を自動追加する
+        if (Array.Exists(e.Args, a => a.Equals("--onokai", StringComparison.OrdinalIgnoreCase)))
+        {
+            int added = DefaultPresetService.AppendInternalHospitalItems(_config.Items);
+            if (added > 0)
+            {
+                _configService.Save(_config);
+                DebugLogger.Info($"Hidden preset (--onokai) appended {added} items.");
+            }
+        }
+
         _dockWindow = new DockWindow(_configService, _config, OpenSettings, ExitApplication);
         _dockWindow.ShowInitialPeek();
 

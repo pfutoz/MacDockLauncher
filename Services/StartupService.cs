@@ -3,6 +3,10 @@ using Microsoft.Win32;
 
 namespace MacDockLauncher.Services;
 
+/// <summary>
+/// 現在のWindowsユーザーのスタートアップ（HKCU\...\Run）へ本アプリを登録・解除するサービスです。
+/// HKEY_CURRENT_USER を使用するため管理者権限なしで安全に切り替えできます。
+/// </summary>
 public static class StartupService
 {
     private const string RunKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
