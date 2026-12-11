@@ -47,11 +47,19 @@ public partial class DockWindow : Window
     private bool _isShown;
     private bool _isAnimatingOut;
     private bool _isDraggingInternal;
+    private enum DropZoneMode
+    {
+        None,
+        InsertBefore,
+        InsertAfter,
+        GroupMerge
+    }
+
     private Point _dragStartPoint;
     private DockItem? _dragCandidate;
     private Border? _dragSourceBorder;
     private Border? _dropHighlightBorder;
-    private bool _dropInsertAfter;
+    private DropZoneMode _dropZoneMode = DropZoneMode.None;
     private Drawing.Point? _lastCursorPhysical;
     private DockPopupWindow? _activePopup;
     private RecentCenterWindow? _recentWindow;
@@ -822,19 +830,38 @@ public partial class DockWindow : Window
     {
         Window_DragOver(sender, e);
 
-        // 内部並び替えドラッグ中: カーソルがアイコンの前半/後半どちらにあるかを判定し挿入位置ラインを表示
+        // 内部ドラッグ中: 端28%は「並び替え（シアン線）」、中央44%は「グループ化（ゴールド全周枠）」として明確に区別する
         if (e.Data.GetDataPresent(ReorderFormat) && sender is Border targetBorder && targetBorder.Tag is DockItem targetItem)
         {
             string? sourceId = e.Data.GetData(ReorderFormat) as string;
-            if (!string.IsNullOrEmpty(sourceId) && sourceId != targetItem.Id)
+            DockItem? sourceItem = string.IsNullOrEmpty(sourceId)
+                ? null
+                : _config.Items.FirstOrDefault(x => x.Id == sourceId);
+
+            if (sourceItem is not null && sourceItem.Id != targetItem.Id)
             {
                 bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
                 Point pt = e.GetPosition(targetBorder);
-                bool insertAfter = isHorizontal
-                    ? pt.X >= targetBorder.ActualWidth / 2.0
-                    : pt.Y >= targetBorder.ActualHeight / 2.0;
+                double extent = isHorizontal ? targetBorder.ActualWidth : targetBorder.ActualHeight;
+                double pos = isHorizontal ? pt.X : pt.Y;
+                double ratio = extent > 0 ? pos / extent : 0.5;
 
-                ShowDropHighlight(targetBorder, isHorizontal, insertAfter);
+                // グループ同士の入れ子は防止し、通常アイテムを他アイテムまたは既存グループの中央へ重ねた場合のみグループ化モード
+                bool canGroupMerge = sourceItem.Type != DockItemType.Group &&
+                                     sourceItem.Type != DockItemType.Separator &&
+                                     targetItem.Type != DockItemType.Separator;
+
+                DropZoneMode mode;
+                if (canGroupMerge && ratio >= 0.28 && ratio <= 0.72)
+                {
+                    mode = DropZoneMode.GroupMerge;
+                }
+                else
+                {
+                    mode = ratio < 0.5 ? DropZoneMode.InsertBefore : DropZoneMode.InsertAfter;
+                }
+
+                ShowDropHighlight(targetBorder, isHorizontal, mode);
             }
             else
             {
@@ -851,7 +878,7 @@ public partial class DockWindow : Window
         }
     }
 
-    private void ShowDropHighlight(Border targetBorder, bool isHorizontal, bool insertAfter)
+    private void ShowDropHighlight(Border targetBorder, bool isHorizontal, DropZoneMode mode)
     {
         if (!ReferenceEquals(_dropHighlightBorder, targetBorder))
         {
@@ -859,26 +886,42 @@ public partial class DockWindow : Window
             _dropHighlightBorder = targetBorder;
         }
 
-        _dropInsertAfter = insertAfter;
-        targetBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248)); // 鮮やかなシアン挿入ライン
-        targetBorder.BorderThickness = isHorizontal
-            ? (insertAfter ? new Thickness(0, 0, 3.5, 0) : new Thickness(3.5, 0, 0, 0))
-            : (insertAfter ? new Thickness(0, 0, 0, 3.5) : new Thickness(0, 3.5, 0, 0));
+        _dropZoneMode = mode;
+
+        if (mode == DropZoneMode.GroupMerge)
+        {
+            // グループ化: アイコン全体を包むゴールド（アンバー）の全周フォルダ枠＋淡い発光背景
+            targetBorder.Background = new SolidColorBrush(Color.FromArgb(85, 251, 191, 36));
+            targetBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+            targetBorder.BorderThickness = new Thickness(2.5);
+        }
+        else
+        {
+            // 並び替え: 挿入側の辺だけに鮮やかなシアンブルーのラインを表示
+            bool insertAfter = mode == DropZoneMode.InsertAfter;
+            targetBorder.Background = Brushes.Transparent;
+            targetBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            targetBorder.BorderThickness = isHorizontal
+                ? (insertAfter ? new Thickness(0, 0, 3.5, 0) : new Thickness(3.5, 0, 0, 0))
+                : (insertAfter ? new Thickness(0, 0, 0, 3.5) : new Thickness(0, 3.5, 0, 0));
+        }
     }
 
     private void ClearDropHighlight()
     {
         if (_dropHighlightBorder is not null)
         {
+            _dropHighlightBorder.Background = Brushes.Transparent;
             _dropHighlightBorder.BorderBrush = Brushes.Transparent;
             _dropHighlightBorder.BorderThickness = new Thickness(0);
             _dropHighlightBorder = null;
         }
+        _dropZoneMode = DropZoneMode.None;
     }
 
     private void ItemContainer_Drop(object sender, DragEventArgs e)
     {
-        bool insertAfter = _dropInsertAfter;
+        DropZoneMode mode = _dropZoneMode;
         ClearDropHighlight();
 
         if (e.Data.GetDataPresent(ReorderFormat) &&
@@ -893,11 +936,31 @@ public partial class DockWindow : Window
                 if (srcIdx >= 0 && dstIdx >= 0)
                 {
                     DockItem moved = _config.Items[srcIdx];
-                    _config.Items.RemoveAt(srcIdx);
 
-                    // RemoveAt後のインデックスずれを補正しつつ、前半(前)/後半(後ろ)へ正確に挿入
+                    // ① 中央ゾーンへドロップ: グループ化（既存グループへ追加 または 2つをまとめて新規グループ作成）
+                    if (mode == DropZoneMode.GroupMerge && moved.Type != DockItemType.Group)
+                    {
+                        if (targetItem.Type == DockItemType.Group)
+                        {
+                            _config.Items.RemoveAt(srcIdx);
+                            targetItem.Children.Add(moved);
+                            SaveAndRefresh();
+                        }
+                        else
+                        {
+                            // 新規グループ作成は非同期で名前入力ダイアログを開き、誤操作時もキャンセル可能にする
+                            DockItem capturedMoved = moved;
+                            DockItem capturedTarget = targetItem;
+                            _ = Dispatcher.BeginInvoke(() => MergeIntoNewGroup(capturedMoved, capturedTarget));
+                        }
+                        e.Handled = true;
+                        return;
+                    }
+
+                    // ② 端ゾーンへドロップ: 正確な前後位置へ並び替え
+                    _config.Items.RemoveAt(srcIdx);
                     int newDst = _config.Items.FindIndex(x => x.Id == targetItem.Id);
-                    int insertIdx = insertAfter ? newDst + 1 : newDst;
+                    int insertIdx = mode == DropZoneMode.InsertAfter ? newDst + 1 : newDst;
                     insertIdx = Math.Clamp(insertIdx, 0, _config.Items.Count);
                     _config.Items.Insert(insertIdx, moved);
                     SaveAndRefresh();
@@ -1310,6 +1373,50 @@ public partial class DockWindow : Window
         _recentWindow.Closed += (_, _) => _recentWindow = null;
         _recentWindow.Show();
         _recentWindow.Activate();
+    }
+
+    /// <summary>
+    /// 2つの通常アイコンを重ねてドロップした際に、新規グループを作成して両方をまとめます。
+    /// </summary>
+    private void MergeIntoNewGroup(DockItem draggedItem, DockItem targetItem)
+    {
+        _edgeMonitor.IsPaused = true;
+        try
+        {
+            string? name = PromptText(
+                "新しいグループを作成",
+                $"「{targetItem.Title}」と「{draggedItem.Title}」をまとめるグループ名を入力してください。",
+                "新しいグループ");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return;
+            }
+
+            int targetIdx = _config.Items.IndexOf(targetItem);
+            if (targetIdx < 0 || !_config.Items.Contains(draggedItem))
+            {
+                return;
+            }
+
+            var newGroup = new DockItem
+            {
+                Type = DockItemType.Group,
+                Title = name.Trim(),
+                Children = new List<DockItem> { targetItem, draggedItem }
+            };
+
+            _config.Items.Remove(draggedItem);
+            int insertIdx = _config.Items.IndexOf(targetItem);
+            _config.Items.Remove(targetItem);
+            insertIdx = Math.Clamp(insertIdx, 0, _config.Items.Count);
+            _config.Items.Insert(insertIdx, newGroup);
+
+            SaveAndRefresh();
+        }
+        finally
+        {
+            _edgeMonitor.IsPaused = false;
+        }
     }
 
     private void CreateGroupWithInitialItem(DockItem? initialChild)
