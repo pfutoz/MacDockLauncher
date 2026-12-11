@@ -271,5 +271,32 @@ public class RecentAndGroupTests
         Assert.Equal(DockLayoutCalculator.MinIconSize, scroll.EffectiveIconSize);
         Assert.True(scroll.NeedsScroll);
     }
+
+    [Fact]
+    public void IconExtractor_TrimsSmallTopLeftJumboIconToFullSize()
+    {
+        // 256x256透明キャンバスの左上48x48だけに描画された擬似JUMBOアイコンを作成
+        int size = 256;
+        int stride = size * 4;
+        byte[] pixels = new byte[stride * size];
+        for (int y = 0; y < 48; y++)
+        {
+            for (int x = 0; x < 48; x++)
+            {
+                int idx = y * stride + x * 4;
+                pixels[idx + 0] = 255; // B
+                pixels[idx + 1] = 120; // G
+                pixels[idx + 2] = 40;  // R
+                pixels[idx + 3] = 255; // A
+            }
+        }
+
+        var raw = System.Windows.Media.Imaging.BitmapSource.Create(
+            size, size, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, stride);
+
+        var trimmed = IconExtractor.TrimSmallJumboCanvasIfNeeded(raw);
+        Assert.InRange(trimmed.PixelWidth, 48, 52);
+        Assert.InRange(trimmed.PixelHeight, 48, 52);
+    }
 }
 

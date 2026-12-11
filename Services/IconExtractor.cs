@@ -320,7 +320,85 @@ public static class IconExtractor
             hIcon,
             Int32Rect.Empty,
             BitmapSizeOptions.FromEmptyOptions());
-        source.Freeze();
+
+        BitmapSource normalized = TrimSmallJumboCanvasIfNeeded(source);
+        if (normalized.CanFreeze)
+        {
+            normalized.Freeze();
+        }
+        return normalized;
+    }
+
+    /// <summary>
+    /// Windows の SHIL_JUMBO (256x256) は、高解像度アイコンを持たないアプリの場合
+    /// 256x256透明キャンバスの左上(32x32 / 48x48)に小さく描画して返す仕様があります。
+    /// 非透明領域がキャンバスの半分未満しか使っていない場合は、実描画領域を正方形クロップして
+    /// 他のアイコンと同じフルサイズで表示されるように補正します。
+    /// </summary>
+    public static BitmapSource TrimSmallJumboCanvasIfNeeded(BitmapSource source)
+    {
+        int w = source.PixelWidth;
+        int h = source.PixelHeight;
+        if (w < 64 || h < 64)
+        {
+            return source;
+        }
+
+        try
+        {
+            BitmapSource bgra = source.Format == PixelFormats.Bgra32
+                ? source
+                : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+
+            int stride = w * 4;
+            byte[] pixels = new byte[stride * h];
+            bgra.CopyPixels(pixels, stride, 0);
+
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+            for (int y = 0; y < h; y++)
+            {
+                int rowOffset = y * stride;
+                for (int x = 0; x < w; x++)
+                {
+                    byte alpha = pixels[rowOffset + (x * 4) + 3];
+                    if (alpha > 8)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+
+            if (maxX < minX || maxY < minY)
+            {
+                return source;
+            }
+
+            int contentW = maxX - minX + 1;
+            int contentH = maxY - minY + 1;
+            int maxContent = Math.Max(contentW, contentH);
+
+            // 非透明領域がキャンバス幅の55%未満なら「JUMBO左上に小さく寄ったアイコン」と判定して切り抜く
+            if (maxContent < Math.Min(w, h) * 0.55)
+            {
+                int side = Math.Min(Math.Min(w, h), maxContent + 2);
+                int cx = minX + (contentW / 2);
+                int cy = minY + (contentH / 2);
+                int cropX = Math.Clamp(cx - (side / 2), 0, w - side);
+                int cropY = Math.Clamp(cy - (side / 2), 0, h - side);
+
+                var cropped = new CroppedBitmap(bgra, new Int32Rect(cropX, cropY, side, side));
+                cropped.Freeze();
+                return cropped;
+            }
+        }
+        catch
+        {
+            // ピクセル解析失敗時はそのまま返す
+        }
+
         return source;
     }
 
