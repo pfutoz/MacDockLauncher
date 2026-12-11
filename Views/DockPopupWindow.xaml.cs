@@ -15,6 +15,9 @@ namespace MacDockLauncher.Views;
 
 public partial class DockPopupWindow : Window
 {
+    /// <summary>グループポップアップ内からDockルートへアイテムをドラッグ取り出しする際のカスタムデータ形式</summary>
+    public const string ExtractFromGroupFormat = "MacDockLauncher.ExtractFromGroup";
+
     private readonly DockConfig _config;
     private readonly Action _onConfigMutated;
     private readonly Action<DockItem> _onPinToDock;
@@ -22,6 +25,9 @@ public partial class DockPopupWindow : Window
     private readonly bool _isRecentMode;
     private bool _suppressDeactivate;
     private bool _isClosing;
+    private bool _isDraggingChild;
+    private Point _childDragStart;
+    private DockItem? _childDragCandidate;
 
     private DockPopupWindow(
         DockConfig config,
@@ -218,8 +224,53 @@ public partial class DockPopupWindow : Window
 
         card.MouseEnter += (_, _) => card.Background = HoverCardBrush;
         card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+        card.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            _childDragStart = e.GetPosition(this);
+            _childDragCandidate = child;
+        };
+        card.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed ||
+                _childDragCandidate is null ||
+                _isDraggingChild ||
+                _groupItem is null)
+            {
+                return;
+            }
+
+            Point cur = e.GetPosition(this);
+            if (Math.Abs(cur.X - _childDragStart.X) > 7 || Math.Abs(cur.Y - _childDragStart.Y) > 7)
+            {
+                _isDraggingChild = true;
+                _suppressDeactivate = true;
+                card.Opacity = 0.4;
+                try
+                {
+                    // "グループID|子アイテムID" 形式でDockWindowへ受け渡す
+                    var data = new DataObject(ExtractFromGroupFormat, $"{_groupItem.Id}|{_childDragCandidate.Id}");
+                    DragDropEffects result = DragDrop.DoDragDrop(card, data, DragDropEffects.Move);
+                    if (result == DragDropEffects.Move && !_isClosing)
+                    {
+                        RefreshGroupBody();
+                    }
+                }
+                finally
+                {
+                    card.Opacity = 1.0;
+                    _isDraggingChild = false;
+                    _childDragCandidate = null;
+                    _suppressDeactivate = false;
+                }
+            }
+        };
         card.MouseLeftButtonUp += (_, _) =>
         {
+            if (_isDraggingChild)
+            {
+                return;
+            }
+            _childDragCandidate = null;
             LaunchItemAndClose(child, forceAdmin: false);
         };
 

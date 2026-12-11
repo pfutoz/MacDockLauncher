@@ -807,7 +807,7 @@ public partial class DockWindow : Window
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(ReorderFormat))
+        if (e.Data.GetDataPresent(ReorderFormat) || e.Data.GetDataPresent(DockPopupWindow.ExtractFromGroupFormat))
         {
             e.Effects = DragDropEffects.Move;
             e.Handled = true;
@@ -829,6 +829,21 @@ public partial class DockWindow : Window
     private void ItemContainer_DragOver(object sender, DragEventArgs e)
     {
         Window_DragOver(sender, e);
+
+        // グループポップアップからの取り出しドラッグ中: 挿入位置のシアンラインを表示
+        if (e.Data.GetDataPresent(DockPopupWindow.ExtractFromGroupFormat) &&
+            sender is Border extractTargetBorder)
+        {
+            bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+            Point pt = e.GetPosition(extractTargetBorder);
+            double extent = isHorizontal ? extractTargetBorder.ActualWidth : extractTargetBorder.ActualHeight;
+            double pos = isHorizontal ? pt.X : pt.Y;
+            DropZoneMode mode = (extent > 0 && pos >= extent / 2.0)
+                ? DropZoneMode.InsertAfter
+                : DropZoneMode.InsertBefore;
+            ShowDropHighlight(extractTargetBorder, isHorizontal, mode);
+            return;
+        }
 
         // 内部ドラッグ中: 端28%は「並び替え（シアン線）」、中央44%は「グループ化（ゴールド全周枠）」として明確に区別する
         if (e.Data.GetDataPresent(ReorderFormat) && sender is Border targetBorder && targetBorder.Tag is DockItem targetItem)
@@ -924,6 +939,20 @@ public partial class DockWindow : Window
         DropZoneMode mode = _dropZoneMode;
         ClearDropHighlight();
 
+        // グループポップアップからDockアイコン上へのドロップ: グループから取り出して指定位置へ挿入
+        if (e.Data.GetDataPresent(DockPopupWindow.ExtractFromGroupFormat) &&
+            sender is FrameworkElement extractTargetFe &&
+            extractTargetFe.Tag is DockItem insertAnchor)
+        {
+            string? payload = e.Data.GetData(DockPopupWindow.ExtractFromGroupFormat) as string;
+            if (TryExtractFromGroup(payload, insertAnchor, mode == DropZoneMode.InsertAfter))
+            {
+                e.Effects = DragDropEffects.Move;
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetDataPresent(ReorderFormat) &&
             sender is FrameworkElement fe &&
             fe.Tag is DockItem targetItem)
@@ -1013,6 +1042,17 @@ public partial class DockWindow : Window
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
+        if (e.Data.GetDataPresent(DockPopupWindow.ExtractFromGroupFormat))
+        {
+            string? payload = e.Data.GetData(DockPopupWindow.ExtractFromGroupFormat) as string;
+            if (TryExtractFromGroup(payload, insertAnchor: null, insertAfter: true))
+            {
+                e.Effects = DragDropEffects.Move;
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetDataPresent(ReorderFormat))
         {
             e.Handled = true;
@@ -1373,6 +1413,54 @@ public partial class DockWindow : Window
         _recentWindow.Closed += (_, _) => _recentWindow = null;
         _recentWindow.Show();
         _recentWindow.Activate();
+    }
+
+    /// <summary>
+    /// グループポップアップからドラッグされた子アイテムを元グループから取り出し、Dockルートへ挿入します。
+    /// </summary>
+    private bool TryExtractFromGroup(string? payload, DockItem? insertAnchor, bool insertAfter)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return false;
+        }
+
+        string[] parts = payload.Split('|');
+        if (parts.Length != 2)
+        {
+            return false;
+        }
+
+        DockItem? group = _config.Items.FirstOrDefault(x => x.Type == DockItemType.Group && x.Id == parts[0]);
+        DockItem? child = group?.Children.FirstOrDefault(c => c.Id == parts[1]);
+        if (group is null || child is null)
+        {
+            return false;
+        }
+
+        group.Children.Remove(child);
+
+        if (insertAnchor is not null)
+        {
+            int anchorIdx = _config.Items.IndexOf(insertAnchor);
+            if (anchorIdx >= 0)
+            {
+                int insertIdx = insertAfter ? anchorIdx + 1 : anchorIdx;
+                insertIdx = Math.Clamp(insertIdx, 0, _config.Items.Count);
+                _config.Items.Insert(insertIdx, child);
+            }
+            else
+            {
+                _config.Items.Add(child);
+            }
+        }
+        else
+        {
+            _config.Items.Add(child);
+        }
+
+        SaveAndRefresh();
+        return true;
     }
 
     /// <summary>
