@@ -1,0 +1,672 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using MacDockLauncher.Models;
+using MacDockLauncher.Services;
+using Forms = System.Windows.Forms;
+
+namespace MacDockLauncher.Views;
+
+public partial class DockPopupWindow : Window
+{
+    private readonly DockConfig _config;
+    private readonly Action _onConfigMutated;
+    private readonly Action<DockItem> _onPinToDock;
+    private readonly DockItem? _groupItem;
+    private readonly bool _isRecentMode;
+    private bool _suppressDeactivate;
+    private bool _isClosing;
+
+    private DockPopupWindow(
+        DockConfig config,
+        DockItem? groupItem,
+        bool isRecentMode,
+        Action onConfigMutated,
+        Action<DockItem> onPinToDock)
+    {
+        InitializeComponent();
+        Closing += (_, _) => _isClosing = true;
+        _config = config;
+        _groupItem = groupItem;
+        _isRecentMode = isRecentMode;
+        _onConfigMutated = onConfigMutated;
+        _onPinToDock = onPinToDock;
+
+        ApplyTheme();
+
+        if (_isRecentMode)
+        {
+            BuildRecentMode();
+        }
+        else if (_groupItem is not null)
+        {
+            BuildGroupMode();
+        }
+    }
+
+    public static DockPopupWindow CreateForGroup(
+        DockConfig config,
+        DockItem groupItem,
+        Action onConfigMutated,
+        Action<DockItem> onPinToDock)
+        => new(config, groupItem, isRecentMode: false, onConfigMutated, onPinToDock);
+
+    public static DockPopupWindow CreateForRecent(
+        DockConfig config,
+        Action onConfigMutated,
+        Action<DockItem> onPinToDock)
+        => new(config, groupItem: null, isRecentMode: true, onConfigMutated, onPinToDock);
+
+    public void ShowNearAnchor(FrameworkElement anchor)
+    {
+        Show();
+        UpdateLayout();
+        PositionNearAnchor(anchor);
+
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140));
+        BeginAnimation(OpacityProperty, fade);
+        Activate();
+    }
+
+    private void ApplyTheme()
+    {
+        bool isLight = _config.Theme == DockTheme.LightGlass;
+        if (isLight)
+        {
+            PopupBorder.Background = new SolidColorBrush(Color.FromArgb(240, 248, 250, 252));
+            PopupBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(140, 148, 163, 184));
+            HeaderTitle.Foreground = new SolidColorBrush(Color.FromRgb(30, 58, 138));
+            FooterHint.Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105));
+        }
+        else
+        {
+            PopupBorder.Background = new SolidColorBrush(Color.FromArgb(238, 22, 32, 50));
+            PopupBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
+            HeaderTitle.Foreground = Brushes.White;
+            FooterHint.Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        }
+    }
+
+    private Brush PrimaryTextBrush => _config.Theme == DockTheme.LightGlass
+        ? new SolidColorBrush(Color.FromRgb(30, 41, 59))
+        : Brushes.White;
+
+    private Brush MutedTextBrush => _config.Theme == DockTheme.LightGlass
+        ? new SolidColorBrush(Color.FromRgb(100, 116, 139))
+        : new SolidColorBrush(Color.FromRgb(148, 163, 184));
+
+    private Brush HoverCardBrush => _config.Theme == DockTheme.LightGlass
+        ? new SolidColorBrush(Color.FromArgb(190, 219, 234, 254))
+        : new SolidColorBrush(Color.FromArgb(65, 255, 255, 255));
+
+    // =========================================================
+    // モード1: グループ展開 (Mac Launchpad / Stacks グリッド風)
+    // =========================================================
+    private void BuildGroupMode()
+    {
+        if (_groupItem is null)
+        {
+            return;
+        }
+
+        HeaderTitle.Text = $"📁 {_groupItem.Title}";
+        FooterHint.Text = "ファイル・URLをここへドラッグ＆ドロップで追加できます。右クリックで編集・取り出し。";
+
+        HeaderActions.Children.Clear();
+        HeaderActions.Children.Add(CreateMiniHeaderButton("+ URL", () => AddChildItem(DockItemType.Url)));
+        HeaderActions.Children.Add(CreateMiniHeaderButton("+ アプリ", () => AddChildItem(DockItemType.App)));
+
+        RefreshGroupBody();
+    }
+
+    private void RefreshGroupBody()
+    {
+        BodyPanel.Children.Clear();
+        if (_groupItem is null)
+        {
+            return;
+        }
+
+        if (_groupItem.Children.Count == 0)
+        {
+            BodyPanel.Children.Add(new TextBlock
+            {
+                Text = "グループは空です。\nアプリやURLをここへドロップするか、右上の「+ URL」「+ アプリ」から追加してください。",
+                Foreground = MutedTextBrush,
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4, 18, 4, 18),
+                TextAlignment = TextAlignment.Center
+            });
+            return;
+        }
+
+        var grid = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 400 };
+        foreach (DockItem child in _groupItem.Children)
+        {
+            grid.Children.Add(CreateGroupTile(child));
+        }
+
+        BodyPanel.Children.Add(grid);
+    }
+
+    private UIElement CreateGroupTile(DockItem child)
+    {
+        var img = new Image
+        {
+            Source = IconExtractor.GetIcon(child),
+            Width = 44,
+            Height = 44,
+            Stretch = Stretch.Uniform
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        if (child.Type == DockItemType.Url && string.IsNullOrWhiteSpace(child.CustomIconPath))
+        {
+            _ = Task.Run(async () =>
+            {
+                ImageSource? fav = await IconExtractor.FetchUrlFaviconAsync(child).ConfigureAwait(false);
+                if (fav is not null && !_isClosing)
+                {
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!_isClosing)
+                        {
+                            img.Source = fav;
+                        }
+                    });
+                }
+            });
+        }
+
+        var label = new TextBlock
+        {
+            Text = child.Title,
+            Foreground = PrimaryTextBrush,
+            FontSize = 11.5,
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 78,
+            Margin = new Thickness(0, 5, 0, 0)
+        };
+
+        var stack = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        stack.Children.Add(img);
+        stack.Children.Add(label);
+
+        var card = new Border
+        {
+            Width = 88,
+            Padding = new Thickness(4, 8, 4, 8),
+            Margin = new Thickness(3),
+            CornerRadius = new CornerRadius(10),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = $"{child.Title}\n{child.TargetPath}",
+            Child = stack
+        };
+
+        card.MouseEnter += (_, _) => card.Background = HoverCardBrush;
+        card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+        card.MouseLeftButtonUp += (_, _) =>
+        {
+            LaunchItemAndClose(child, forceAdmin: false);
+        };
+
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _suppressDeactivate = true;
+        menu.Closed += (_, _) => _suppressDeactivate = false;
+
+        var openMi = new MenuItem { Header = "開く" };
+        openMi.Click += (_, _) => LaunchItemAndClose(child, forceAdmin: false);
+        menu.Items.Add(openMi);
+
+        if (child.Type == DockItemType.App)
+        {
+            var adminMi = new MenuItem { Header = "管理者として実行" };
+            adminMi.Click += (_, _) => LaunchItemAndClose(child, forceAdmin: true);
+            menu.Items.Add(adminMi);
+        }
+
+        if (child.Type is DockItemType.App or DockItemType.Folder &&
+            !child.TargetPath.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase))
+        {
+            var expMi = new MenuItem { Header = "📂 エクスプローラーで開く" };
+            expMi.Click += (_, _) =>
+            {
+                try { ItemLauncher.OpenInExplorer(child.TargetPath); SafeClose(); }
+                catch (Exception ex) { DebugLogger.Error("OpenInExplorer", ex); MessageBox.Show(this, ex.Message, "エラー", MessageBoxButton.OK, MessageBoxImage.Error); }
+            };
+            menu.Items.Add(expMi);
+        }
+
+        menu.Items.Add(new Separator());
+
+        var editMi = new MenuItem { Header = "編集..." };
+        editMi.Click += (_, _) => EditChildItem(child);
+        menu.Items.Add(editMi);
+
+        var moveOutMi = new MenuItem { Header = "グループから出してDockへ置く" };
+        moveOutMi.Click += (_, _) =>
+        {
+            if (_groupItem is not null)
+            {
+                _groupItem.Children.Remove(child);
+                _onPinToDock(child);
+                _onConfigMutated();
+                RefreshGroupBody();
+            }
+        };
+        menu.Items.Add(moveOutMi);
+
+        var delMi = new MenuItem { Header = "削除" };
+        delMi.Click += (_, _) =>
+        {
+            if (_groupItem is not null)
+            {
+                _groupItem.Children.Remove(child);
+                _onConfigMutated();
+                RefreshGroupBody();
+            }
+        };
+        menu.Items.Add(delMi);
+
+        card.ContextMenu = menu;
+        return card;
+    }
+
+    private void AddChildItem(DockItemType type)
+    {
+        if (_groupItem is null)
+        {
+            return;
+        }
+
+        _suppressDeactivate = true;
+        try
+        {
+            var dlg = new ItemEditDialog(new DockItem { Type = type }) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                _groupItem.Children.Add(dlg.ResultItem);
+                _onConfigMutated();
+                RefreshGroupBody();
+            }
+        }
+        finally
+        {
+            _suppressDeactivate = false;
+            Activate();
+        }
+    }
+
+    private void EditChildItem(DockItem child)
+    {
+        if (_groupItem is null)
+        {
+            return;
+        }
+
+        _suppressDeactivate = true;
+        try
+        {
+            var dlg = new ItemEditDialog(child) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                int idx = _groupItem.Children.IndexOf(child);
+                if (idx >= 0)
+                {
+                    _groupItem.Children[idx] = dlg.ResultItem;
+                    IconExtractor.ClearCache();
+                    _onConfigMutated();
+                    RefreshGroupBody();
+                }
+            }
+        }
+        finally
+        {
+            _suppressDeactivate = false;
+            Activate();
+        }
+    }
+
+    // =========================================================
+    // モード2: 最近使ったファイル・サーバー (Mac Stacks風リスト)
+    // =========================================================
+    private void BuildRecentMode()
+    {
+        HeaderTitle.Text = "🕒 最近使ったファイル・サーバー";
+        FooterHint.Text = "クリックで開きます。右クリックでDockへ固定（ピン留め）できます。";
+
+        HeaderActions.Children.Clear();
+        HeaderActions.Children.Add(CreateMiniHeaderButton("更新", LoadRecentItemsAsync));
+
+        LoadRecentItemsAsync();
+    }
+
+    private async void LoadRecentItemsAsync()
+    {
+        BodyPanel.Children.Clear();
+        BodyPanel.Children.Add(new TextBlock
+        {
+            Text = "読み込み中...",
+            Foreground = MutedTextBrush,
+            FontSize = 12.5,
+            Margin = new Thickness(4, 16, 4, 16),
+            TextAlignment = TextAlignment.Center
+        });
+
+        int max = _config.RecentMaxCount;
+        RecentSnapshot snap = await Task.Run(() => RecentItemsService.GetRecentSnapshot(max));
+        var servers = snap.Servers;
+        var files = snap.Files;
+
+        BodyPanel.Children.Clear();
+
+        if (servers.Count == 0 && files.Count == 0)
+        {
+            BodyPanel.Children.Add(new TextBlock
+            {
+                Text = "最近使ったファイルやサーバーが見つかりませんでした。",
+                Foreground = MutedTextBrush,
+                FontSize = 12.5,
+                Margin = new Thickness(4, 16, 4, 16),
+                TextAlignment = TextAlignment.Center
+            });
+            return;
+        }
+
+        if (servers.Count > 0)
+        {
+            BodyPanel.Children.Add(CreateSectionHeader("🌐 最近のサーバー・共有フォルダ"));
+            foreach (RecentEntry entry in servers)
+            {
+                BodyPanel.Children.Add(CreateRecentRow(entry));
+            }
+        }
+
+        if (files.Count > 0)
+        {
+            BodyPanel.Children.Add(CreateSectionHeader("📄 最近使ったファイル・フォルダ", topMargin: servers.Count > 0 ? 10 : 0));
+            foreach (RecentEntry entry in files)
+            {
+                BodyPanel.Children.Add(CreateRecentRow(entry));
+            }
+        }
+    }
+
+    private UIElement CreateSectionHeader(string title, double topMargin = 0)
+    {
+        return new TextBlock
+        {
+            Text = title,
+            Foreground = MutedTextBrush,
+            FontSize = 11.5,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(4, topMargin, 4, 4)
+        };
+    }
+
+    private UIElement CreateRecentRow(RecentEntry entry)
+    {
+        DockItem dockItem = entry.ToDockItem();
+
+        var img = new Image
+        {
+            Source = IconExtractor.GetIcon(dockItem),
+            Width = 26,
+            Height = 26,
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var titleText = new TextBlock
+        {
+            Text = entry.Title,
+            Foreground = PrimaryTextBrush,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var pathText = new TextBlock
+        {
+            Text = entry.TargetPath,
+            Foreground = MutedTextBrush,
+            FontSize = 10.5,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        textStack.Children.Add(titleText);
+        textStack.Children.Add(pathText);
+
+        var rowGrid = new DockPanel();
+        DockPanel.SetDock(img, Dock.Left);
+        rowGrid.Children.Add(img);
+        rowGrid.Children.Add(textStack);
+
+        var row = new Border
+        {
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 1, 0, 1),
+            CornerRadius = new CornerRadius(8),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = entry.TargetPath,
+            Child = rowGrid
+        };
+
+        row.MouseEnter += (_, _) => row.Background = HoverCardBrush;
+        row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+        row.MouseLeftButtonUp += (_, _) => LaunchItemAndClose(dockItem, forceAdmin: false);
+
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _suppressDeactivate = true;
+        menu.Closed += (_, _) => _suppressDeactivate = false;
+
+        var openMi = new MenuItem { Header = "開く" };
+        openMi.Click += (_, _) => LaunchItemAndClose(dockItem, forceAdmin: false);
+        menu.Items.Add(openMi);
+
+        var pinMi = new MenuItem { Header = "Dockにピン留め（固定登録）" };
+        pinMi.Click += (_, _) =>
+        {
+            _onPinToDock(dockItem);
+            SafeClose();
+        };
+        menu.Items.Add(pinMi);
+
+        row.ContextMenu = menu;
+        return row;
+    }
+
+    // =========================================================
+    // 共通ヘルパー・D&D・位置決め
+    // =========================================================
+    private Button CreateMiniHeaderButton(string text, Action onClick)
+    {
+        bool isLight = _config.Theme == DockTheme.LightGlass;
+        var btn = new Button
+        {
+            Content = text,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(4, 0, 0, 0),
+            Cursor = Cursors.Hand,
+            Foreground = isLight ? new SolidColorBrush(Color.FromRgb(30, 58, 138)) : Brushes.White,
+            Background = isLight
+                ? new SolidColorBrush(Color.FromArgb(200, 219, 234, 254))
+                : new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+            BorderThickness = new Thickness(1)
+        };
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private void LaunchItemAndClose(DockItem item, bool forceAdmin)
+    {
+        try
+        {
+            ItemLauncher.Launch(item, forceAdmin);
+            SafeClose();
+        }
+        catch (Exception ex)
+        {
+            DebugLogger.Error($"LaunchItemAndClose({item.Title})", ex);
+            _suppressDeactivate = true;
+            MessageBox.Show(this, $"「{item.Title}」を開けませんでした。\n{ex.Message}", "起動エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            _suppressDeactivate = false;
+        }
+    }
+
+    public void SafeClose()
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        _isClosing = true;
+        try
+        {
+            Close();
+        }
+        catch (Exception ex)
+        {
+            DebugLogger.Error("DockPopupWindow.SafeClose", ex);
+        }
+    }
+
+    private void PositionNearAnchor(FrameworkElement anchor)
+    {
+        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        double sx = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
+        double sy = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+
+        double scrLeft = screen.Bounds.Left / sx;
+        double scrTop = screen.Bounds.Top / sy;
+        double scrRight = screen.Bounds.Right / sx;
+        double scrBottom = screen.Bounds.Bottom / sy;
+
+        Point anchorScreen = anchor.PointToScreen(new Point(0, 0));
+        double aLeft = anchorScreen.X / sx;
+        double aTop = anchorScreen.Y / sy;
+        double aW = anchor.ActualWidth;
+        double aH = anchor.ActualHeight;
+
+        double pW = ActualWidth;
+        double pH = ActualHeight;
+
+        double left = aLeft + (aW - pW) / 2.0;
+        double top = aTop + (aH - pH) / 2.0;
+
+        switch (_config.Edge)
+        {
+            case DockEdge.Top:
+                top = aTop + aH + 8;
+                break;
+            case DockEdge.Bottom:
+                top = aTop - pH - 8;
+                break;
+            case DockEdge.Left:
+                left = aLeft + aW + 8;
+                break;
+            case DockEdge.Right:
+                left = aLeft - pW - 8;
+                break;
+        }
+
+        // 画面外にはみ出さないようクランプ
+        Left = Math.Clamp(left, scrLeft + 4, Math.Max(scrLeft + 4, scrRight - pW - 4));
+        Top = Math.Clamp(top, scrTop + 4, Math.Max(scrTop + 4, scrBottom - pH - 4));
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        if (!_isRecentMode && _groupItem is not null &&
+            (e.Data.GetDataPresent(DataFormats.FileDrop) ||
+             e.Data.GetDataPresent(DataFormats.UnicodeText) ||
+             e.Data.GetDataPresent(DataFormats.Text)))
+        {
+            e.Effects = DragDropEffects.Copy;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (_isRecentMode || _groupItem is null)
+        {
+            return;
+        }
+
+        bool added = false;
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (string file in files)
+            {
+                DockItem? item = DropClassifier.FromFileSystemPath(file);
+                if (item is not null)
+                {
+                    _groupItem.Children.Add(item);
+                    added = true;
+                }
+            }
+        }
+        else if (e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text))
+        {
+            string? text = e.Data.GetData(DataFormats.UnicodeText) as string
+                           ?? e.Data.GetData(DataFormats.Text) as string;
+            DockItem? urlItem = DropClassifier.FromUrlText(text ?? string.Empty);
+            if (urlItem is not null)
+            {
+                _groupItem.Children.Add(urlItem);
+                added = true;
+            }
+        }
+
+        if (added)
+        {
+            _onConfigMutated();
+            RefreshGroupBody();
+        }
+        e.Handled = true;
+    }
+
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            SafeClose();
+        }
+    }
+
+    private void Window_Deactivated(object? sender, EventArgs e)
+    {
+        if (!_suppressDeactivate && !_isClosing)
+        {
+            // WmActivateコールバック内での直接CloseによるInvalidOperationExceptionを防止
+            _ = Dispatcher.BeginInvoke(SafeClose);
+        }
+    }
+}
+

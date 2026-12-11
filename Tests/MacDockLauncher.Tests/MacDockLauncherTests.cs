@@ -1,0 +1,242 @@
+using System;
+using System.IO;
+using MacDockLauncher.Models;
+using MacDockLauncher.Services;
+using Xunit;
+
+namespace MacDockLauncher.Tests;
+
+public class MagnificationCalculatorTests
+{
+    [Fact]
+    public void CalculateSizes_CenterIconGetsMaxMagnification_AndNeighborsScaleSmoothly()
+    {
+        double[] centers = { 50, 110, 170, 230, 290 };
+        double[] sizes = MagnificationCalculator.CalculateSizes(
+            centers,
+            mousePosition: 170,
+            baseSize: 48,
+            maxMagnification: 1.5,
+            enabled: true);
+
+        Assert.Equal(48 * 1.5, sizes[2], precision: 3);
+        Assert.True(sizes[1] > 48 && sizes[1] < sizes[2]);
+        Assert.Equal(sizes[1], sizes[3], precision: 3); // 左右対称
+        Assert.True(sizes[0] >= 48 && sizes[0] < sizes[1]);
+    }
+
+    [Fact]
+    public void CalculateSizes_WhenDisabledOrNoMouse_ReturnsBaseSize()
+    {
+        double[] centers = { 50, 110, 170 };
+        double[] disabled = MagnificationCalculator.CalculateSizes(centers, 110, 48, 1.8, enabled: false);
+        double[] noMouse = MagnificationCalculator.CalculateSizes(centers, null, 48, 1.8, enabled: true);
+
+        Assert.All(disabled, s => Assert.Equal(48, s));
+        Assert.All(noMouse, s => Assert.Equal(48, s));
+    }
+}
+
+public class ConfigServiceTests
+{
+    [Fact]
+    public void SaveLoadExportImport_RoundTripsCorrectly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "MacDockTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string cfgPath = Path.Combine(tempDir, "dock_config.json");
+            string exportPath = Path.Combine(tempDir, "exported.json");
+
+            var svc = new ConfigService(cfgPath);
+            DockConfig initial = svc.Load();
+            Assert.NotEmpty(initial.Items);
+
+            initial.Edge = DockEdge.Left;
+            initial.BaseIconSize = 56;
+            initial.AlwaysVisible = true;
+            svc.Save(initial);
+
+            DockConfig reloaded = svc.Load();
+            Assert.Equal(DockEdge.Left, reloaded.Edge);
+            Assert.Equal(56, reloaded.BaseIconSize);
+            Assert.True(reloaded.AlwaysVisible);
+
+            svc.ExportTo(exportPath, reloaded);
+            DockConfig imported = svc.ImportFrom(exportPath);
+            Assert.Equal(DockEdge.Left, imported.Edge);
+            Assert.Equal(reloaded.Items.Count, imported.Items.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Load_WhenCorruptedJson_FallsBackToDefault()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), "corrupt_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(tempFile, "{ invalid json !!!");
+            var svc = new ConfigService(tempFile);
+            DockConfig cfg = svc.Load();
+
+            Assert.Equal(DockEdge.Top, cfg.Edge);
+            Assert.NotEmpty(cfg.Items);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+}
+
+public class DropClassifierTests
+{
+    [Fact]
+    public void FromUrlText_ParsesHttpsUrl()
+    {
+        DockItem? item = DropClassifier.FromUrlText("https://jp.toto.com/support/");
+        Assert.NotNull(item);
+        Assert.Equal(DockItemType.Url, item!.Type);
+        Assert.Equal("jp.toto.com", item.Title);
+    }
+
+    [Fact]
+    public void FromFileSystemPath_DetectsFolderAndFile()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "DropTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        string tempBat = Path.Combine(tempDir, "sample.bat");
+        File.WriteAllText(tempBat, "@echo off");
+        try
+        {
+            DockItem? folderItem = DropClassifier.FromFileSystemPath(tempDir);
+            Assert.NotNull(folderItem);
+            Assert.Equal(DockItemType.Folder, folderItem!.Type);
+
+            DockItem? batItem = DropClassifier.FromFileSystemPath(tempBat);
+            Assert.NotNull(batItem);
+            Assert.Equal(DockItemType.App, batItem!.Type);
+            Assert.Equal("sample", batItem.Title);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+}
+
+public class FaviconServiceTests
+{
+    [Fact]
+    public void ExtractIconHrefFromHtml_ResolvesRelativeAndAbsoluteHref()
+    {
+        var baseUri = new Uri("http://localhost/man/index.html");
+        string html = "<html><head><link rel=\"shortcut icon\" href=\"/assets/fav.png\"></head></html>";
+
+        Uri? resolved = FaviconService.ExtractIconHrefFromHtml(html, baseUri);
+        Assert.NotNull(resolved);
+        Assert.Equal("http://localhost/assets/fav.png", resolved!.ToString());
+    }
+
+    [Fact]
+    public void IsLocalOrPrivateHost_DetectsInternalAndPublicHosts()
+    {
+        Assert.True(FaviconService.IsLocalOrPrivateHost("localhost"));
+        Assert.True(FaviconService.IsLocalOrPrivateHost("192.168.1.163"));
+        Assert.True(FaviconService.IsLocalOrPrivateHost("10.0.0.5"));
+        Assert.False(FaviconService.IsLocalOrPrivateHost("jp.toto.com"));
+        Assert.False(FaviconService.IsLocalOrPrivateHost("google.com"));
+    }
+}
+
+public class RecentAndGroupTests
+{
+    [Fact]
+    public void ExtractUncShareRoot_ParsesServerAndSharePath()
+    {
+        Assert.True(RecentItemsService.IsUncPath(@"\\192.168.1.10\share\docs\memo.pdf"));
+        Assert.Equal(@"\\192.168.1.10\share", RecentItemsService.ExtractUncShareRoot(@"\\192.168.1.10\share\docs\memo.pdf"));
+        Assert.Equal(@"\\nas01\public", RecentItemsService.ExtractUncShareRoot(@"\\nas01\public"));
+        Assert.False(RecentItemsService.IsUncPath(@"C:\Users\Owner\Desktop"));
+    }
+
+    [Fact]
+    public void GroupWithChildren_RoundTripsThroughConfigService()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), "group_cfg_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var svc = new ConfigService(tempFile);
+            DockConfig cfg = ConfigService.CreateDefaultConfig();
+            var grp = new DockItem
+            {
+                Type = DockItemType.Group,
+                Title = "院内Web",
+                Children =
+                {
+                    new DockItem { Type = DockItemType.Url, Title = "マニュアル", TargetPath = "http://localhost/man/" },
+                    new DockItem { Type = DockItemType.Url, Title = "ウォシュレット", TargetPath = "http://localhost/man/washlet/" }
+                }
+            };
+            cfg.Items.Add(grp);
+            cfg.ShowRecentStack = true;
+            svc.Save(cfg);
+
+            DockConfig loaded = svc.Load();
+            DockItem? loadedGrp = loaded.Items.Find(x => x.Type == DockItemType.Group && x.Title == "院内Web");
+            Assert.NotNull(loadedGrp);
+            Assert.Equal(2, loadedGrp!.Children.Count);
+            Assert.Equal("http://localhost/man/", loadedGrp.Children[0].TargetPath);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    [Fact]
+    public void DefaultPreset_BuildsGroupsAndSkipsMissingApps()
+    {
+        var fakeApps = new[]
+        {
+            new InstalledAppEntry { Title = "Excel", ShortcutPath = @"C:\fake\Excel.lnk" },
+            new InstalledAppEntry { Title = "Word", ShortcutPath = @"C:\fake\Word.lnk" },
+            new InstalledAppEntry { Title = "秀丸", ShortcutPath = @"C:\fake\Hidemaru.lnk" }
+        };
+
+        var items = DefaultPresetService.BuildDefaultItems(fakeApps);
+
+        DockItem? office = items.Find(x => x.Type == DockItemType.Group && x.Title == "MS Office");
+        Assert.NotNull(office);
+        Assert.Equal(2, office!.Children.Count);
+
+        DockItem? onokai = items.Find(x => x.Type == DockItemType.Group && x.Title == "小野会");
+        Assert.NotNull(onokai);
+        Assert.Contains(onokai!.Children, c => c.TargetPath == "http://192.168.1.16/man/");
+
+        DockItem? dev = items.Find(x => x.Type == DockItemType.Group && x.Title == "開発");
+        Assert.NotNull(dev);
+        Assert.Contains(dev!.Children, c => c.Title == "秀丸エディタ");
+
+        Assert.NotNull(items.Find(x => x.Type == DockItemType.Group && x.Title == "設定"));
+        Assert.NotNull(items.Find(x => x.Type == DockItemType.Group && x.Title == "Classic"));
+    }
+}
+

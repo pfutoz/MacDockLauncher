@@ -1,0 +1,56 @@
+<Window x:Class="MacDockLauncher.Views.ItemEditDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="アイテムの編集"
+        Icon="pack://application:,,,/Assets/app_icon.png"
+        Width="480"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="#F8FAFC">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="110"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="種別" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <ComboBox x:Name="TypeCombo" Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4" SelectionChanged="TypeCombo_SelectionChanged"/>
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="表示名" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <TextBox x:Name="TitleBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4"/>
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="パス / URL" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <TextBox x:Name="PathBox" Grid.Row="2" Grid.Column="1" Margin="0,0,6,10" Padding="6,4"/>
+        <Button x:Name="BrowsePathBtn" Grid.Row="2" Grid.Column="2" Content="参照..." Margin="0,0,0,10" Style="{StaticResource ModernButton}" Click="BrowsePathBtn_Click"/>
+
+        <TextBlock Grid.Row="3" Grid.Column="0" Text="起動引数" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <TextBox x:Name="ArgsBox" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4"/>
+
+        <TextBlock Grid.Row="4" Grid.Column="0" Text="作業フォルダ" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <TextBox x:Name="WorkDirBox" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4"/>
+
+        <TextBlock Grid.Row="5" Grid.Column="0" Text="カスタムアイコン" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <TextBox x:Name="IconBox" Grid.Row="5" Grid.Column="1" Margin="0,0,6,10" Padding="6,4"/>
+        <Button Grid.Row="5" Grid.Column="2" Content="選択..." Margin="0,0,0,10" Style="{StaticResource ModernButton}" Click="BrowseIconBtn_Click"/>
+
+        <CheckBox x:Name="AdminCheck" Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Content="管理者として実行する (RunAs)" Margin="0,2,0,16"/>
+
+        <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" IsCancel="True"/>
+            <Button Content="保存" Style="{StaticResource PrimaryButton}" IsDefault="True" Click="SaveBtn_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>
+

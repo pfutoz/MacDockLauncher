@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MacDockLauncher ヘルプ・仕様書</title>
+    <style>
+        :root {
+            --primary: #1e3a8a;
+            --primary-light: #eff6ff;
+            --accent: #0284c7;
+            --ok: #15803d;
+            --ok-bg: #f0fdf4;
+            --warn: #b45309;
+            --warn-bg: #fffbeb;
+            --warn-border: #fcd34d;
+            --border: #e2e8f0;
+            --text: #1e293b;
+            --muted: #64748b;
+            --bg: #f1f5f9;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+            margin: 0;
+            padding: 24px 16px 56px;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+        }
+
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 28px 34px 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+            font-size: 13px;
+        }
+
+        .badge {
+            display: inline-block;
+            font-size: 11.5px;
+            font-weight: 700;
+            padding: 2px 10px;
+            border-radius: 999px;
+            background: var(--primary-light);
+            color: var(--primary);
+            border: 1px solid #bfdbfe;
+        }
+
+        .btn-print {
+            border: 1px solid var(--primary);
+            background: var(--primary);
+            color: #ffffff;
+            padding: 5px 12px;
+            border-radius: 6px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .btn-print:hover { background: #1d4ed8; }
+
+        header {
+            border-bottom: 3px solid var(--primary);
+            padding-bottom: 14px;
+            margin-bottom: 18px;
+        }
+
+        h1 {
+            font-size: 24px;
+            color: var(--primary);
+            margin: 6px 0 6px;
+        }
+
+        .lead {
+            margin: 0;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .toc {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 16px 0 24px;
+            padding: 12px 14px;
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+        }
+
+        .toc a {
+            text-decoration: none;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #334155;
+            background: #ffffff;
+            border: 1px solid var(--border);
+            padding: 4px 10px;
+            border-radius: 999px;
+        }
+
+        .toc a:hover {
+            border-color: var(--accent);
+            color: var(--primary);
+            background: var(--primary-light);
+        }
+
+        section { margin-top: 30px; }
+
+        h2 {
+            font-size: 18px;
+            color: var(--primary);
+            margin: 0 0 12px;
+            padding: 0 0 6px 10px;
+            border-left: 5px solid var(--accent);
+            border-bottom: 2px solid var(--border);
+        }
+
+        h3 {
+            font-size: 15px;
+            color: #0f172a;
+            margin: 18px 0 8px;
+        }
+
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin: 12px 0;
+        }
+
+        .card {
+            border: 1px solid var(--border);
+            border-top: 3px solid var(--accent);
+            border-radius: 8px;
+            padding: 14px 16px;
+            background: #ffffff;
+            font-size: 13.5px;
+        }
+
+        .card h4 {
+            margin: 0 0 6px;
+            font-size: 14.5px;
+            color: var(--primary);
+        }
+
+        .card ul { margin: 0; padding-left: 18px; }
+
+        .tip-box {
+            background: var(--primary-light);
+            border: 1px solid #bfdbfe;
+            border-left: 4px solid var(--primary);
+            border-radius: 6px;
+            padding: 12px 14px;
+            font-size: 13.5px;
+            margin: 12px 0;
+        }
+
+        .warn-box {
+            background: var(--warn-bg);
+            border: 1px solid var(--warn-border);
+            border-left: 4px solid var(--warn);
+            border-radius: 6px;
+            padding: 12px 14px;
+            font-size: 13.5px;
+            margin: 12px 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13.5px;
+            margin: 10px 0 16px;
+        }
+
+        th, td {
+            border: 1px solid var(--border);
+            padding: 9px 11px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            background: #f1f5f9;
+            color: var(--primary);
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 12.5px;
+            background: #f1f5f9;
+            padding: 1px 5px;
+            border-radius: 4px;
+            color: #0f172a;
+        }
+
+        pre {
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 12px 14px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-size: 12.5px;
+            line-height: 1.5;
+        }
+
+        pre code {
+            background: transparent;
+            color: inherit;
+            padding: 0;
+        }
+
+        footer {
+            margin-top: 36px;
+            padding-top: 12px;
+            border-top: 1px dotted var(--border);
+            font-size: 12px;
+            color: var(--muted);
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        @media (max-width: 720px) {
+            .container { padding: 20px 16px; }
+            .card-grid { grid-template-columns: 1fr; }
+        }
+
+        @media print {
+            body { background: #ffffff; padding: 0; }
+            .container { box-shadow: none; padding: 0; max-width: 100%; }
+            .top-bar, .toc { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="top-bar">
+        <div>
+            <span class="badge">Windows 10 / 11 (64bit)</span>
+            <span class="badge">Version 1.0.0</span>
+            <span class="badge">院内配布ツール</span>
+        </div>
+        <button type="button" class="btn-print" onclick="window.print()">🖨️ このヘルプを印刷</button>
+    </div>
+
+    <header>
+        <h1>🚀 MacDockLauncher ヘルプ・操作仕様書</h1>
+        <p class="lead">画面端（上・下・左・右）に張り付き、マウスオーバーで滑らかに現れる Mac Dock 風 Windows プログラムランチャーの使い方と技術仕様です。</p>
+    </header>
+
+    <nav class="toc" aria-label="目次">
+        <a href="#install">1. インストール・削除</a>
+        <a href="#basic">2. 基本操作</a>
+        <a href="#group">3. グループ化</a>
+        <a href="#recent">4. 最近使った項目</a>
+        <a href="#preset">5. デフォルトプリセット</a>
+        <a href="#settings">6. 設定・配布</a>
+        <a href="#spec">7. 技術仕様・FAQ</a>
+    </nav>
+
+    <!-- 1. インストール -->
+    <section id="install">
+        <h2>1. インストール・更新・アンインストール</h2>
+        <h3>インストール方法</h3>
+        <ol>
+            <li><code>MacDockLauncher_Setup.exe</code> をダブルクリックして起動します（.NET ランタイム同梱のため事前準備不要）。</li>
+            <li>インストール先（既定：<code>%LocalAppData%\Programs\MacDockLauncher</code>）とオプションを確認し、<strong>「インストール開始」</strong>をクリックします。</li>
+            <li>ユーザー領域にインストールされるため、<strong>管理者権限なし</strong>で完了します。すでに起動中の古いバージョンがある場合も自動終了して上書き更新します。</li>
+        </ol>
+
+        <div class="tip-box">
+            <strong>💡 設定ごと他PCへ一括配布するコツ</strong><br>
+            <code>MacDockLauncher_Setup.exe</code> と同じフォルダにエクスポートした <code>dock_config.json</code> を並べて実行すると、インストール時にその設定が初期設定として自動コピーされます。
+        </div>
+
+        <h3>アンインストール方法</h3>
+        <ul>
+            <li>Windowsの <strong>「設定」＞「アプリ」＞「インストールされているアプリ」</strong> から <strong>MacDockLauncher</strong> を選んで「アンインストール」を実行します（または <code>MacDockLauncher.exe --uninstall</code> を実行）。</li>
+            <li>スタートメニュー・デスクトップショートカット・スタートアップ自動起動・プログラム本体がすべて綺麗に削除されます。</li>
+        </ul>
+    </section>
+
+    <!-- 2. 基本操作 -->
+    <section id="basic">
+        <h2>2. 基本操作（出現・登録・並び替え）</h2>
+
+        <div class="card-grid">
+            <div class="card">
+                <h4>🖱️ Dockの出し方・しまい方</h4>
+                <ul>
+                    <li>設定した画面端（初期値：<strong>画面の上端</strong>）へマウスカーソルを当てるとスライド出現します。</li>
+                    <li>アイコンにカーソルを乗せると、MacのDockのように近隣アイコンも連動して拡大します。</li>
+                    <li>Dockからカーソルを離すと自動で画面外へ収納されます。</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>➕ アイテムの登録方法（3通り）</h4>
+                <ul>
+                    <li><strong>ドラッグ＆ドロップ</strong>：<code>.exe</code> / <code>.lnk</code> / <code>.bat</code> / フォルダ / ブラウザのURLをそのままDockへドロップ</li>
+                    <li><strong>Dock右クリック</strong>：余白を右クリック →「URLを追加...」「📁 グループを追加...」</li>
+                    <li><strong>アプリ一覧から追加</strong>：設定画面の「アプリ一覧から追加」タブで検索＆クリック登録</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>🔀 並び替え・右クリックメニュー</h4>
+                <ul>
+                    <li><strong>並び替え</strong>：Dock上のアイコンを左ドラッグして別のアイコン位置へドロップ</li>
+                    <li><strong>アイコン右クリック</strong>：開く／管理者として実行／<strong>📂 エクスプローラーで開く</strong>／編集／グループへ移動／区切り線追加／削除</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>🌐 URLファビコン自動取得</h4>
+                <ul>
+                    <li>URLを登録すると、サイトのファビコンをバックグラウンドで自動取得して表示します（院内LANサイト・外部サイト両対応）。</li>
+                    <li>取得したファビコンはローカルにキャッシュされ、次回から即座に表示されます。</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3. グループ化 -->
+    <section id="group">
+        <h2>3. アプリ・URLのグループ化（Macフォルダ風）</h2>
+        <p>複数のアプリや院内Web URLを1つのグループアイコンにまとめられます。グループアイコンには先頭最大4個のアイコンが <strong>2×2 のミニグリッド</strong> で表示されます。</p>
+        <ul>
+            <li><strong>グループを作る</strong>：Dock余白を右クリック →「📁 グループを追加...」、または既存アイコンを右クリック →「グループへ移動」→「+ 新しいグループを作成して入れる...」。</li>
+            <li><strong>展開して起動する</strong>：グループアイコンをクリックすると半透明のグリッドポップアップが開き、中のアプリやURLを起動できます。</li>
+            <li><strong>グループへ直接追加する</strong>：グループアイコンの上、または展開中のポップアップ内へファイルやURLを直接ドラッグ＆ドロップできます。</li>
+            <li><strong>取り出す・編集する</strong>：ポップアップ内のアイコンを右クリック →「編集...」「📂 エクスプローラーで開く」「グループから出してDockへ置く」「削除」。</li>
+        </ul>
+    </section>
+
+    <!-- 4. 最近使った項目 -->
+    <section id="recent">
+        <h2>4. 🕒 最近使った項目（独立ウィンドウ・4カテゴリ整理）</h2>
+        <p>Dockの端（区切り線の向こう側）にある青い時計スタックアイコンをクリックすると、検索・更新・サイズ変更が可能な<strong>専用の独立ウィンドウ</strong>が開きます。</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 22%;">カテゴリ</th>
+                    <th style="width: 48%;">自動収集される対象</th>
+                    <th style="width: 30%;">主な操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>📄 ファイル・フォルダ</strong></td>
+                    <td>Windows「最近使った項目」およびDockから開いたファイル・フォルダ</td>
+                    <td>開く／📂 エクスプローラー／📌 Dock追加</td>
+                </tr>
+                <tr>
+                    <td><strong>🌐 サーバー・共有</strong></td>
+                    <td>最近アクセスしたネットワーク共有（<code>\\サーバー名\共有名</code>）を自動抽出</td>
+                    <td>開く／📂 エクスプローラー／📌 Dock追加</td>
+                </tr>
+                <tr>
+                    <td><strong>🔗 URL</strong></td>
+                    <td>Dockから開いたURL履歴、Windowsお気に入り／デスクトップの <code>.url</code></td>
+                    <td>開く／📌 Dock追加（ファビコン自動表示）</td>
+                </tr>
+                <tr>
+                    <td><strong>🚀 アプリ</strong></td>
+                    <td>Dockから起動したアプリ履歴、現在起動中・最近使用中のGUIアプリ</td>
+                    <td>開く／📂 エクスプローラー／📌 Dock追加</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <p style="font-size: 13px; color: var(--muted);">※「📂 エクスプローラー」を押すと、フォルダ・サーバーはそのまま開き、ファイルや <code>.exe</code> はそのファイルを選択した状態で親フォルダを開きます。</p>
+    </section>
+
+    <!-- 5. デフォルトプリセット -->
+    <section id="preset">
+        <h2>5. 環境自動検出デフォルトプリセット</h2>
+        <p>初回起動時、および <strong>設定 ＞「登録アイテム」タブ ＞「✨ デフォルトプリセット読込」</strong> から、そのPCに入っているアプリだけを自動検出して構成します（未導入アプリは自動スキップ）。</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 24%;">項目 / グループ</th>
+                    <th>登録内容（導入済みのみ自動登録）</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>ダウンロード / MALL3</strong></td>
+                    <td>デフォルトのダウンロードフォルダ、MALL3（導入済みの場合）</td>
+                </tr>
+                <tr>
+                    <td><strong>📁 MS Office</strong></td>
+                    <td>Excel / Word / PowerPoint / Outlook / Access / OneNote</td>
+                </tr>
+                <tr>
+                    <td><strong>📁 小野会</strong></td>
+                    <td><code>http://192.168.1.16</code> の院内アプリ群（ポータル・チャット・内視鏡予約・カルテビューワー・高速RS-Base・ヒヤリハット・医師予定・かわら版・患者メニュー・業者管理・オペ＆病棟・委員会・マニュアル・IP管理）</td>
+                </tr>
+                <tr>
+                    <td><strong>📁 開発</strong></td>
+                    <td>秀丸エディタ / Antigravity / VS Code / Visual Studio (.NET)</td>
+                </tr>
+                <tr>
+                    <td><strong>📁 設定</strong></td>
+                    <td>Windowsの設定 / コントロールパネル / ローカルセキュリティポリシー / グループポリシーエディター / タスクマネージャー / サービス管理 / ネットワーク接続 / コンピューターの管理</td>
+                </tr>
+                <tr>
+                    <td><strong>📁 Classic</strong></td>
+                    <td>PC（コンピュータ） / ネットワーク / マイドキュメント / ゴミ箱</td>
+                </tr>
+                <tr>
+                    <td><strong>単体ツール</strong></td>
+                    <td>RDT（リモートデスクトップ） / OBS Studio / Everything / Paint（ペイント）</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <!-- 6. 設定・配布 -->
+    <section id="settings">
+        <h2>6. 設定画面とカスタマイズ</h2>
+        <p>タスクトレイのアイコンをダブルクリック（またはDock余白を右クリック →「設定...」）で4つのタブから詳細調整できます。</p>
+        <ul>
+            <li><strong>配置・外観</strong>：張り付き位置（上/下/左/右）、対象ディスプレイ、出現・収納ディレイ、ピン留め、テーマ（ダークグラス／ライトグラス）、アイコンサイズ・拡大率・不透明度、最近の項目スタック表示ON/OFF。</li>
+            <li><strong>登録アイテム</strong>：アプリ/URL/グループ/区切り線の追加・編集・順序変更・削除、デフォルトプリセット読込。</li>
+            <li><strong>アプリ一覧から追加</strong>：スタートメニュー内のアプリを検索し、Dock本体または指定グループへクリックで即追加。</li>
+            <li><strong>システム・配布</strong>：Windows起動時の自動起動ON/OFF、設定JSON（<code>dock_config.json</code>）のエクスポート／インポート、設定フォルダを開く。</li>
+        </ul>
+    </section>
+
+    <!-- 7. 技術仕様・FAQ -->
+    <section id="spec">
+        <h2>7. 技術仕様・ファイル保存先・FAQ</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 28%;">項目</th>
+                    <th>仕様</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>開発技術</td>
+                    <td>C# / WPF（.NET 10）＋ Win32 Shell / User32 API</td>
+                </tr>
+                <tr>
+                    <td>実行形式</td>
+                    <td>単一実行ファイル（<code>MacDockLauncher.exe</code> / <code>MacDockLauncher_Setup.exe</code>）</td>
+                </tr>
+                <tr>
+                    <td>設定ファイル保存先</td>
+                    <td>実行フォルダ内 <code>dock_config.json</code>（書込不可時は <code>%AppData%\MacDockLauncher\dock_config.json</code>）</td>
+                </tr>
+                <tr>
+                    <td>キャッシュ・履歴保存先</td>
+                    <td>ファビコン：<code>%LocalAppData%\MacDockLauncher\favicons\</code><br>起動履歴：<code>%LocalAppData%\MacDockLauncher\recent_history.json</code></td>
+                </tr>
+                <tr>
+                    <td>コマンドライン引数</td>
+                    <td><code>--install</code>（セットアップ画面起動）／ <code>--uninstall</code>（アンインストール実行）</td>
+                </tr>
+                <tr>
+                    <td>自動起動レジストリ</td>
+                    <td><code>HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run</code>（値名：<code>MacDockLauncher</code>）</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="warn-box">
+            <strong>❓ よくある質問（FAQ）</strong>
+            <ul style="margin: 6px 0 0; padding-left: 18px;">
+                <li><strong>Windowsタスクバーと被る場合</strong>：配置位置を<strong>「上端（初期値）」または「左端／右端」</strong>にすると干渉せず快適に使えます。</li>
+                <li><strong>ダウンロード後にSmartScreen警告が出た場合</strong>：院内自作アプリのため初回のみ表示されることがあります。「詳細情報」→「実行」で起動してください。</li>
+                <li><strong>Dockが出てこない場合</strong>：タスクトレイのアイコンを右クリック →「Dockを表示」または「配置位置」で表示ディスプレイ・位置を確認してください。</li>
+            </ul>
+        </div>
+    </section>
+
+    <footer>
+        <span>MacDockLauncher 仕様書・操作ヘルプ</span>
+        <span>最終更新：2026年12月9日</span>
+    </footer>
+</div>
+
+</body>
+</html>
+
