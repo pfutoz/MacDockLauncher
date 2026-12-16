@@ -42,12 +42,20 @@ public sealed class DockConfig
     public double MaxMagnification { get; set; } = 1.65;
     /// <summary>Mac風ホバー拡大アニメーションの有効／無効</summary>
     public bool EnableMagnification { get; set; } = true;
-    /// <summary>画面端にカーソルが触れてからDockが出現するまでの待ち時間（ms）</summary>
-    public int ShowDelayMs { get; set; } = 120;
+    /// <summary>画面端にカーソルが触れてからDockが出現するまでの待ち時間（ms・ゆっくり操作時）</summary>
+    public int ShowDelayMs { get; set; } = 280;
     /// <summary>Dock領域からカーソルが離れてから自動収納されるまでの待ち時間（ms）</summary>
     public int HideDelayMs { get; set; } = 420;
     /// <summary>自動収納せず常に表示するピン留めモード</summary>
     public bool AlwaysVisible { get; set; } = false;
+    /// <summary>画面端へ勢いよく振り上げた（フリック）際にディレイ0msで即出現させる</summary>
+    public bool EnableFlickShow { get; set; } = true;
+    /// <summary>Windows起動直後やデスクトップ表示中は作業の邪魔にならないため自動表示する</summary>
+    public bool ShowOnDesktop { get; set; } = true;
+    /// <summary>画面の左右角（各18%：×ボタン・タブ領域）をトリガーから除外し、左ドラッグ中は出現を抑止する</summary>
+    public bool ExcludeScreenCorners { get; set; } = true;
+    /// <summary>どのアプリからでも Ctrl+Shift+D でDockを瞬間召喚・収納するグローバルホットキー</summary>
+    public bool EnableGlobalHotkey { get; set; } = true;
     /// <summary>すりガラス背景の配色テーマ</summary>
     public DockTheme Theme { get; set; } = DockTheme.DarkGlass;
     /// <summary>Dock背景の不透明度（0.25〜0.98）</summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Threading;
 using MacDockLauncher.Models;
 using Forms = System.Windows.Forms;
@@ -8,15 +9,29 @@ using Drawing = System.Drawing;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// 画面端へのマウスカーソル進入およびDock領域からの離脱を低負荷で監視します。
+/// 画面端へのマウスカーソル進入・フリック速度・誤爆ガード（左右角除外＆左ドラッグ抑止）・
+/// デスクトップ表示時の自動出現を低負荷で監視する次世代トリガーエンジンです。
 /// </summary>
 public sealed class ScreenEdgeMonitor : IDisposable
 {
-    private const int TriggerThicknessPx = 5;
+    /// <summary>画面最端トリガー幅（2pxに厳密化してタイトルバー・タブ操作の誤爆を防止）</summary>
+    public const int TriggerThicknessPx = 2;
+
+    /// <summary>画面両端（角）の除外割合（各18%：最大化ウィンドウの「×」ボタンや左端タブを回避）</summary>
+    public const double CornerExcludeRatio = 0.18;
+
+    /// <summary>高速フリックとみなす画面端方向への進入速度閾値（物理px/秒）</summary>
+    public const double FlickSpeedThresholdPxPerSec = 650.0;
+
     private readonly DispatcherTimer _pollTimer;
     private readonly Func<DockConfig> _getConfig;
     private readonly Func<bool> _isDockVisible;
     private readonly Func<Drawing.Rectangle> _getDockPhysicalBounds;
+
+    private Drawing.Point? _prevCursor;
+    private DateTime _prevTickUtc = DateTime.UtcNow;
+    private double _recentPeakApproachSpeed;
+    private DateTime _peakSpeedTimestampUtc = DateTime.MinValue;
 
     private DateTime? _edgeEnteredAt;
     private DateTime? _dockLeftAt;
@@ -69,11 +84,76 @@ public sealed class ScreenEdgeMonitor : IDisposable
         return new Drawing.Point(pt.X, pt.Y);
     }
 
+    /// <summary>
+    /// 画面端のトリガーゾーン内かを判定します（角除外ON時は主軸両端18%を除外）。
+    /// </summary>
+    public static bool IsCursorInTriggerZone(
+        Drawing.Point cursor,
+        Drawing.Rectangle screen,
+        DockEdge edge,
+        bool excludeCorners = true)
+    {
+        int xMargin = excludeCorners ? (int)Math.Round(screen.Width * CornerExcludeRatio) : 0;
+        int yMargin = excludeCorners ? (int)Math.Round(screen.Height * CornerExcludeRatio) : 0;
+
+        return edge switch
+        {
+            DockEdge.Top => cursor.X >= screen.Left + xMargin && cursor.X <= screen.Right - xMargin &&
+                            cursor.Y >= screen.Top && cursor.Y <= screen.Top + TriggerThicknessPx,
+            DockEdge.Bottom => cursor.X >= screen.Left + xMargin && cursor.X <= screen.Right - xMargin &&
+                               cursor.Y >= screen.Bottom - TriggerThicknessPx && cursor.Y <= screen.Bottom,
+            DockEdge.Left => cursor.Y >= screen.Top + yMargin && cursor.Y <= screen.Bottom - yMargin &&
+                             cursor.X >= screen.Left && cursor.X <= screen.Left + TriggerThicknessPx,
+            DockEdge.Right => cursor.Y >= screen.Top + yMargin && cursor.Y <= screen.Bottom - yMargin &&
+                              cursor.X >= screen.Right - TriggerThicknessPx && cursor.X <= screen.Right,
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// 前フレームから現在フレームへの移動量から、指定した画面端へ向かう垂直方向速度（px/秒）を算出します。
+    /// </summary>
+    public static double CalculateApproachSpeed(Drawing.Point prev, Drawing.Point curr, double dtSeconds, DockEdge edge)
+    {
+        if (dtSeconds <= 0.0005)
+        {
+            return 0.0;
+        }
+
+        double deltaTowardEdge = edge switch
+        {
+            DockEdge.Top => prev.Y - curr.Y,
+            DockEdge.Bottom => curr.Y - prev.Y,
+            DockEdge.Left => prev.X - curr.X,
+            DockEdge.Right => curr.X - prev.X,
+            _ => 0.0
+        };
+
+        return deltaTowardEdge > 0 ? deltaTowardEdge / dtSeconds : 0.0;
+    }
+
     private void OnTick(object? sender, EventArgs e)
     {
-        Drawing.Point cursor = GetCursorPhysicalPosition();
-        bool visible = _isDockVisible();
+        DateTime now = DateTime.UtcNow;
+        double dt = Math.Max(0.001, (now - _prevTickUtc).TotalSeconds);
+        _prevTickUtc = now;
 
+        Drawing.Point cursor = GetCursorPhysicalPosition();
+        DockConfig config = _getConfig();
+
+        // 直近120msの端方向ピーク進入速度を記録（端で減速する直前のフリック勢いを正確に捉える）
+        if (_prevCursor.HasValue)
+        {
+            double speed = CalculateApproachSpeed(_prevCursor.Value, cursor, dt, config.Edge);
+            if (speed >= _recentPeakApproachSpeed || (now - _peakSpeedTimestampUtc).TotalMilliseconds > 120)
+            {
+                _recentPeakApproachSpeed = speed;
+                _peakSpeedTimestampUtc = now;
+            }
+        }
+        _prevCursor = cursor;
+
+        bool visible = _isDockVisible();
         if (visible)
         {
             CursorMoved?.Invoke(cursor);
@@ -86,9 +166,11 @@ public sealed class ScreenEdgeMonitor : IDisposable
             return;
         }
 
-        DockConfig config = _getConfig();
-        if (config.AlwaysVisible)
+        // ピン留めモードまたはデスクトップ表示時（コンテキスト認識）は自動表示を維持
+        bool desktopActive = config.ShowOnDesktop && IsDesktopForeground();
+        if (config.AlwaysVisible || desktopActive)
         {
+            _dockLeftAt = null;
             if (!visible)
             {
                 RequestShow?.Invoke();
@@ -102,11 +184,32 @@ public sealed class ScreenEdgeMonitor : IDisposable
         if (!visible)
         {
             _dockLeftAt = null;
-            bool inTrigger = IsCursorInTriggerZone(cursor, bounds, config.Edge);
+
+            // 誤爆ガード: 左ボタン押下中（ウィンドウ移動・タブドラッグ・Windowsスナップ中）は出現を抑止
+            if (config.ExcludeScreenCorners && IsLeftMouseButtonDown())
+            {
+                _edgeEnteredAt = null;
+                return;
+            }
+
+            bool inTrigger = IsCursorInTriggerZone(cursor, bounds, config.Edge, config.ExcludeScreenCorners);
             if (inTrigger)
             {
-                _edgeEnteredAt ??= DateTime.UtcNow;
-                if ((DateTime.UtcNow - _edgeEnteredAt.Value).TotalMilliseconds >= config.ShowDelayMs)
+                // フリック速度検知: 勢いよく端に当てた場合はディレイ 0ms で即時出現
+                bool isFlick = config.EnableFlickShow &&
+                               _recentPeakApproachSpeed >= FlickSpeedThresholdPxPerSec &&
+                               (now - _peakSpeedTimestampUtc).TotalMilliseconds <= 140;
+                if (isFlick)
+                {
+                    _edgeEnteredAt = null;
+                    _recentPeakApproachSpeed = 0;
+                    RequestShow?.Invoke();
+                    return;
+                }
+
+                // ゆっくり近づいた場合は設定ディレイ押し当てたときのみ出現
+                _edgeEnteredAt ??= now;
+                if ((now - _edgeEnteredAt.Value).TotalMilliseconds >= config.ShowDelayMs)
                 {
                     _edgeEnteredAt = null;
                     RequestShow?.Invoke();
@@ -121,14 +224,14 @@ public sealed class ScreenEdgeMonitor : IDisposable
         {
             _edgeEnteredAt = null;
             Drawing.Rectangle dockRect = _getDockPhysicalBounds();
-            // 拡大アニメーションやツールチップ分の余裕マージンを持たせる
             dockRect.Inflate(28, 28);
-            bool insideDock = dockRect.Contains(cursor) || IsCursorInTriggerZone(cursor, bounds, config.Edge);
+            bool insideDock = dockRect.Contains(cursor) ||
+                              IsCursorInTriggerZone(cursor, bounds, config.Edge, excludeCorners: false);
 
             if (!insideDock)
             {
-                _dockLeftAt ??= DateTime.UtcNow;
-                if ((DateTime.UtcNow - _dockLeftAt.Value).TotalMilliseconds >= config.HideDelayMs)
+                _dockLeftAt ??= now;
+                if ((now - _dockLeftAt.Value).TotalMilliseconds >= config.HideDelayMs)
                 {
                     _dockLeftAt = null;
                     RequestHide?.Invoke();
@@ -141,26 +244,44 @@ public sealed class ScreenEdgeMonitor : IDisposable
         }
     }
 
-    private static bool IsCursorInTriggerZone(Drawing.Point cursor, Drawing.Rectangle screen, DockEdge edge)
+    private static bool IsLeftMouseButtonDown() => (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+    /// <summary>
+    /// 現在フォアグラウンドにあるウィンドウがデスクトップ（Progman / WorkerW）かを判定します。
+    /// </summary>
+    private static bool IsDesktopForeground()
     {
-        return edge switch
+        try
         {
-            DockEdge.Top => cursor.X >= screen.Left && cursor.X <= screen.Right &&
-                            cursor.Y >= screen.Top && cursor.Y <= screen.Top + TriggerThicknessPx,
-            DockEdge.Bottom => cursor.X >= screen.Left && cursor.X <= screen.Right &&
-                               cursor.Y >= screen.Bottom - TriggerThicknessPx && cursor.Y <= screen.Bottom,
-            DockEdge.Left => cursor.Y >= screen.Top && cursor.Y <= screen.Bottom &&
-                             cursor.X >= screen.Left && cursor.X <= screen.Left + TriggerThicknessPx,
-            DockEdge.Right => cursor.Y >= screen.Top && cursor.Y <= screen.Bottom &&
-                              cursor.X >= screen.Right - TriggerThicknessPx && cursor.X <= screen.Right,
-            _ => false
-        };
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero)
+            {
+                return true;
+            }
+
+            var sb = new StringBuilder(64);
+            int len = GetClassName(hwnd, sb, sb.Capacity);
+            if (len <= 0)
+            {
+                return false;
+            }
+
+            string cls = sb.ToString();
+            return cls.Equals("Progman", StringComparison.OrdinalIgnoreCase) ||
+                   cls.Equals("WorkerW", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void Dispose()
     {
         _pollTimer.Stop();
     }
+
+    private const int VK_LBUTTON = 0x01;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
@@ -172,5 +293,13 @@ public sealed class ScreenEdgeMonitor : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out POINT lpPoint);
-}
 
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+}

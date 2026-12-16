@@ -52,7 +52,11 @@
                             </StackPanel>
                         </Grid>
 
-                        <CheckBox x:Name="AlwaysVisibleCheck" Content="自動収納せず常に表示する（ピン留め）" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="AlwaysVisibleCheck" Content="自動収納せず常に表示する（ピン留め）" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="FlickShowCheck" Content="⚡ フリック速度検知（画面端へ勢いよく当てたらディレイ0msで即出現）" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="ShowOnDesktopCheck" Content="🖥️ Windows起動直後・デスクトップ表示中は自動でDockを表示する" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="ExcludeCornersCheck" Content="🛡️ 誤爆ガード（左右の角18%を除外＆左ドラッグ中は出現を抑止）" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="GlobalHotkeyCheck" Content="🎯 グローバルホットキー（Ctrl + Shift + D）でどこからでも瞬間召喚" Margin="0,0,0,6"/>
                         <CheckBox x:Name="ShowRecentStackCheck" Content="Dockの端に「最近使ったファイル・サーバー」スタックを表示する（Mac風）" Margin="0,0,0,18"/>
 
                         <Separator Margin="0,0,0,14"/>
@@ -209,7 +213,7 @@
             <!-- 隠し機能トリガー: バージョン表記を5回連続クリック（または Ctrl+Shift+O）で院内ツール自動登録 -->
             <TextBlock x:Name="VersionLabel"
                        DockPanel.Dock="Left"
-                       Text="MacDockLauncher v1.2.1"
+                       Text="MacDockLauncher v1.3.0"
                        VerticalAlignment="Center"
                        Foreground="#94A3B8"
                        FontSize="11.5"

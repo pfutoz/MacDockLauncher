@@ -69,6 +69,10 @@ public partial class SettingsWindow : Window
         OpacitySlider.Value = _workingConfig.BackgroundOpacity;
 
         AlwaysVisibleCheck.IsChecked = _workingConfig.AlwaysVisible;
+        FlickShowCheck.IsChecked = _workingConfig.EnableFlickShow;
+        ShowOnDesktopCheck.IsChecked = _workingConfig.ShowOnDesktop;
+        ExcludeCornersCheck.IsChecked = _workingConfig.ExcludeScreenCorners;
+        GlobalHotkeyCheck.IsChecked = _workingConfig.EnableGlobalHotkey;
         ShowRecentStackCheck.IsChecked = _workingConfig.ShowRecentStack;
         MagCheck.IsChecked = _workingConfig.EnableMagnification;
         StartupCheck.IsChecked = StartupService.IsEnabled();
@@ -456,6 +460,10 @@ public partial class SettingsWindow : Window
         _workingConfig.MaxMagnification = MagSlider.Value;
         _workingConfig.BackgroundOpacity = OpacitySlider.Value;
         _workingConfig.AlwaysVisible = AlwaysVisibleCheck.IsChecked == true;
+        _workingConfig.EnableFlickShow = FlickShowCheck.IsChecked == true;
+        _workingConfig.ShowOnDesktop = ShowOnDesktopCheck.IsChecked == true;
+        _workingConfig.ExcludeScreenCorners = ExcludeCornersCheck.IsChecked == true;
+        _workingConfig.EnableGlobalHotkey = GlobalHotkeyCheck.IsChecked == true;
         _workingConfig.ShowRecentStack = ShowRecentStackCheck.IsChecked == true;
         _workingConfig.EnableMagnification = MagCheck.IsChecked == true;
     }
@@ -477,6 +485,10 @@ public partial class SettingsWindow : Window
         dst.ShowDelayMs = src.ShowDelayMs;
         dst.HideDelayMs = src.HideDelayMs;
         dst.AlwaysVisible = src.AlwaysVisible;
+        dst.EnableFlickShow = src.EnableFlickShow;
+        dst.ShowOnDesktop = src.ShowOnDesktop;
+        dst.ExcludeScreenCorners = src.ExcludeScreenCorners;
+        dst.EnableGlobalHotkey = src.EnableGlobalHotkey;
         dst.ShowRecentStack = src.ShowRecentStack;
         dst.RecentMaxCount = src.RecentMaxCount;
         dst.Theme = src.Theme;

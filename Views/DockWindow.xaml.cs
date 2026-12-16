@@ -35,6 +35,11 @@ public partial class DockWindow : Window
     private const string ReorderFormat = "MacDockLauncher.ReorderItem";
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WM_HOTKEY = 0x0312;
+    private const int HOTKEY_ID_TOGGLE = 0x4D44; // "MD"
+    private const uint MOD_CONTROL = 0x0002;
+    private const uint MOD_SHIFT = 0x0004;
+    private const uint VK_D = 0x44;
 
     private readonly ConfigService _configService;
     private readonly Action _openSettingsAction;
@@ -52,6 +57,8 @@ public partial class DockWindow : Window
     private double? _smoothedMouseAxis;
     private double _lastRenderSec;
     private bool _isRenderingHooked;
+    private bool _isHotkeyRegistered;
+    private HwndSource? _hwndSource;
     private bool _isShown;
     private bool _isAnimatingOut;
     private bool _isDraggingInternal;
@@ -103,6 +110,55 @@ public partial class DockWindow : Window
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+
+        // グローバルホットキー (Ctrl+Shift+D) 用のメッセージフックを登録
+        _hwndSource = HwndSource.FromHwnd(hwnd);
+        _hwndSource?.AddHook(WndProc);
+        UpdateGlobalHotkeyRegistration();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID_TOGGLE)
+        {
+            handled = true;
+            ToggleDockByHotkey();
+        }
+        return IntPtr.Zero;
+    }
+
+    private void UpdateGlobalHotkeyRegistration()
+    {
+        if (_hwndSource is null)
+        {
+            return;
+        }
+
+        IntPtr hwnd = _hwndSource.Handle;
+        if (_config.EnableGlobalHotkey && !_isHotkeyRegistered)
+        {
+            _isHotkeyRegistered = RegisterHotKey(hwnd, HOTKEY_ID_TOGGLE, MOD_CONTROL | MOD_SHIFT, VK_D);
+        }
+        else if (!_config.EnableGlobalHotkey && _isHotkeyRegistered)
+        {
+            UnregisterHotKey(hwnd, HOTKEY_ID_TOGGLE);
+            _isHotkeyRegistered = false;
+        }
+    }
+
+    private void ToggleDockByHotkey()
+    {
+        if (_isShown && !_isAnimatingOut)
+        {
+            if (!_config.AlwaysVisible)
+            {
+                HideDock();
+            }
+        }
+        else
+        {
+            ShowDock();
+        }
     }
 
     public void ShowInitialPeek()
@@ -133,6 +189,7 @@ public partial class DockWindow : Window
         _config = config;
         ApplyTheme();
         RebuildItems();
+        UpdateGlobalHotkeyRegistration();
 
         if (showImmediately || _config.AlwaysVisible)
         {
@@ -181,6 +238,12 @@ public partial class DockWindow : Window
 
     public void CloseCleanly()
     {
+        if (_isHotkeyRegistered && _hwndSource is not null)
+        {
+            UnregisterHotKey(_hwndSource.Handle, HOTKEY_ID_TOGGLE);
+            _isHotkeyRegistered = false;
+        }
+        _hwndSource?.RemoveHook(WndProc);
         StopVSyncRendering();
         _edgeMonitor.Dispose();
         Close();
@@ -722,15 +785,17 @@ public partial class DockWindow : Window
         }
     }
 
+    /// <summary>
+    /// 画面端からスムーズかつ加速感のある物理イージング（出現：BackEase / 収納：ExponentialEase）＋
+    /// フェード連携でDockを出入りさせます。途中反転時も現在位置からシームレスに繋がります。
+    /// </summary>
     private void AnimateSlide(bool show)
     {
-        double offset = Math.Max(ActualWidth, ActualHeight) + 24;
-        if (offset < 80)
-        {
-            offset = 120;
-        }
+        // 交差軸の実厚み分（約100px）だけを移動させることで、全フレームを画面内で滑らかに視認できる
+        double offset = Math.Max(72.0, _barThickness + 28.0);
+        bool isVerticalSlide = _config.Edge is DockEdge.Top or DockEdge.Bottom;
 
-        DependencyProperty prop = _config.Edge is DockEdge.Top or DockEdge.Bottom
+        DependencyProperty prop = isVerticalSlide
             ? TranslateTransform.YProperty
             : TranslateTransform.XProperty;
 
@@ -743,22 +808,42 @@ public partial class DockWindow : Window
             _ => -offset
         };
 
-        var anim = new DoubleAnimation
+        // 途中反転に対応するため現在のアニメーション座標を取得
+        double currentPos = isVerticalSlide ? SlideTransform.Y : SlideTransform.X;
+        double startPos = show
+            ? (Math.Abs(currentPos) > 1.0 ? currentPos : hiddenVal)
+            : (Math.Abs(currentPos) < offset - 1.0 ? currentPos : 0.0);
+
+        IEasingFunction easing = show
+            ? new BackEase { Amplitude = 0.14, EasingMode = EasingMode.EaseOut }
+            : new ExponentialEase { Exponent = 3.8, EasingMode = EasingMode.EaseIn };
+
+        var slideAnim = new DoubleAnimation
         {
-            From = show ? hiddenVal : 0,
-            To = show ? 0 : hiddenVal,
-            Duration = TimeSpan.FromMilliseconds(show ? 190 : 210),
-            EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
+            From = startPos,
+            To = show ? 0.0 : hiddenVal,
+            Duration = TimeSpan.FromMilliseconds(show ? 320 : 260),
+            EasingFunction = easing
+        };
+
+        var fadeAnim = new DoubleAnimation
+        {
+            From = show ? Math.Min(RootGrid.Opacity, 0.05) : RootGrid.Opacity,
+            To = show ? 1.0 : 0.0,
+            Duration = TimeSpan.FromMilliseconds(show ? 200 : 220),
+            EasingFunction = new QuadraticEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
         };
 
         if (!show)
         {
-            anim.Completed += (_, _) =>
+            slideAnim.Completed += (_, _) =>
             {
                 if (_isAnimatingOut)
                 {
                     _isAnimatingOut = false;
                     Visibility = Visibility.Hidden;
+                    RootGrid.BeginAnimation(OpacityProperty, null);
+                    RootGrid.Opacity = 1.0;
                     ResetIconSizesImmediate();
                     StopVSyncRendering();
                 }
@@ -767,9 +852,11 @@ public partial class DockWindow : Window
 
         SlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
         SlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
-        SlideTransform.X = 0;
-        SlideTransform.Y = 0;
-        SlideTransform.BeginAnimation(prop, anim);
+        SlideTransform.X = isVerticalSlide ? 0.0 : startPos;
+        SlideTransform.Y = isVerticalSlide ? startPos : 0.0;
+
+        SlideTransform.BeginAnimation(prop, slideAnim);
+        RootGrid.BeginAnimation(OpacityProperty, fadeAnim);
     }
 
     private void ResetIconSizesImmediate()
@@ -1882,5 +1969,13 @@ public partial class DockWindow : Window
 
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 }
 

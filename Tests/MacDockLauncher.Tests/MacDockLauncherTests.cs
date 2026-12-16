@@ -317,5 +317,36 @@ public class RecentAndGroupTests
         Assert.InRange(trimmed.PixelWidth, 48, 52);
         Assert.InRange(trimmed.PixelHeight, 48, 52);
     }
+
+    [Fact]
+    public void ScreenEdgeMonitor_ExcludesCornersAndComputesFlickSpeed()
+    {
+        var screen = new System.Drawing.Rectangle(0, 0, 1920, 1080);
+
+        // 右上の「×」ボタン付近(X=1900)と左上(X=50)は角除外で反応しない
+        Assert.False(ScreenEdgeMonitor.IsCursorInTriggerZone(new System.Drawing.Point(1900, 0), screen, DockEdge.Top, excludeCorners: true));
+        Assert.False(ScreenEdgeMonitor.IsCursorInTriggerZone(new System.Drawing.Point(50, 0), screen, DockEdge.Top, excludeCorners: true));
+
+        // 中央付近の最上端(Y=1)は反応する
+        Assert.True(ScreenEdgeMonitor.IsCursorInTriggerZone(new System.Drawing.Point(960, 1), screen, DockEdge.Top, excludeCorners: true));
+        // 最上端から少し離れた位置(Y=10)は反応しない
+        Assert.False(ScreenEdgeMonitor.IsCursorInTriggerZone(new System.Drawing.Point(960, 10), screen, DockEdge.Top, excludeCorners: true));
+
+        // 25msで30px上端へ移動 = 1200 px/sec（フリック閾値650超過）
+        double flickSpeed = ScreenEdgeMonitor.CalculateApproachSpeed(
+            new System.Drawing.Point(960, 31),
+            new System.Drawing.Point(960, 1),
+            0.025,
+            DockEdge.Top);
+        Assert.True(flickSpeed >= ScreenEdgeMonitor.FlickSpeedThresholdPxPerSec);
+
+        // ゆっくり移動 = 200 px/sec（閾値未満）
+        double slowSpeed = ScreenEdgeMonitor.CalculateApproachSpeed(
+            new System.Drawing.Point(960, 6),
+            new System.Drawing.Point(960, 1),
+            0.025,
+            DockEdge.Top);
+        Assert.True(slowSpeed < ScreenEdgeMonitor.FlickSpeedThresholdPxPerSec);
+    }
 }
 
