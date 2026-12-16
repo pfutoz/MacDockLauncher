@@ -3,7 +3,7 @@ using System;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// Dockの幅（左右配置時は高さ）がディスプレイ領域に収まるか計算した結果を表します。
+/// Dockの幅（左右に置いたときは高さ）が画面に収まるか計算した結果やで。
 /// </summary>
 public sealed record DockLayoutMetrics(
     double EffectiveIconSize,
@@ -12,19 +12,19 @@ public sealed record DockLayoutMetrics(
     bool NeedsScroll);
 
 /// <summary>
-/// アイコン数が増えてディスプレイの表示幅（または高さ）が足りなくなったときの
-/// 自動縮小スケーリングとスクロール切替を算出する純粋ロジックです。
+/// アイコン増えすぎて画面の幅（高さ）が足らんくなったときに、
+/// ええ感じに自動縮小したりホイールスクロールに切り替えたりする計算係やで。
 /// </summary>
 public static class DockLayoutCalculator
 {
-    /// <summary>自動縮小で許容する最小アイコンサイズ（これ以下は視認性確保のためスクロールへ移行）</summary>
+    /// <summary>自動縮小してもええ最小アイコンサイズ（これ以上ちっこくなったら見にくいからスクロールに切り替えるで）</summary>
     public const double MinIconSize = 24.0;
 
-    /// <summary>ディスプレイ主軸に対するDockの最大占有率（画面端の余白を確保するため92%上限）</summary>
+    /// <summary>画面に対するDockの最大占有率（端っこにちょっと余裕残したいから92%までやで）</summary>
     public const double MaxScreenCoverageRatio = 0.92;
 
     /// <summary>
-    /// 現在のアイテム数と画面サイズから、画面内に綺麗に収まる実効アイコンサイズ・拡大倍率・スクロール要否を算出します。
+    /// 今のアイテム数と画面サイズから、画面内に綺麗に収まるアイコンサイズとスクロール要否を計算するで。
     /// </summary>
     /// <param name="screenExtentDip">対象ディスプレイの主軸サイズ（Top/Bottomなら幅、Left/Rightなら高さ・DIP単位）</param>
     /// <param name="iconCount">通常アイコン（グループ・最近スタック含む）の個数</param>

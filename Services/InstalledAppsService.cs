@@ -17,7 +17,7 @@ public sealed class InstalledAppEntry
 }
 
 /// <summary>
-/// Windowsスタートメニューからインストール済みアプリ一覧をスキャンします。
+/// Windowsのスタートメニューをぐるっと探して、入ってるアプリ一覧（.lnk も ClickOnce の .appref-ms も！）を拾ってくる係やで。
 /// </summary>
 public static class InstalledAppsService
 {

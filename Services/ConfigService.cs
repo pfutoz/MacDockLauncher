@@ -7,10 +7,10 @@ using MacDockLauncher.Models;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// Dock設定ファイル（dock_config.json）の読み込み・保存・エクスポート・インポートを担うサービスです。
+/// Dockの設定ファイル（dock_config.json）の読み書き・エクスポート・インポートを担当する係やで。
 /// <para>
-/// ポータブル運用を優先し、実行ファイルと同じフォルダに書き込み可能であれば同フォルダに保存します。
-/// Program Files等の書き込み不可領域では自動的に %AppData%\MacDockLauncher\dock_config.json へフォールバックします。
+/// ポータブル運用しやすいように、EXEと同じフォルダに書き込めるならそこへ保存するで。
+/// Program Files みたいに書き込まれへん場所に置かれたときは、空気読んで %AppData%\MacDockLauncher\ へ逃がす仕様や！
 /// </para>
 /// </summary>
 public sealed class ConfigService

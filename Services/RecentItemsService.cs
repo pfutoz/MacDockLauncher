@@ -53,7 +53,7 @@ public sealed class RecentSnapshot
 }
 
 /// <summary>
-/// 最近使ったファイル・サーバー・URL・アプリを4カテゴリに整理して収集します。
+/// 最近使ったファイル・共有サーバー・URL・アプリを4カテゴリにピシッと整理して集めてくる係やで。
 /// </summary>
 public static class RecentItemsService
 {

@@ -3,68 +3,68 @@ using System.Text.Json.Serialization;
 
 namespace MacDockLauncher.Models;
 
-/// <summary>Dockを張り付けるディスプレイの辺</summary>
+/// <summary>Dockをどの画面の端に張り付けるか決めるやつやで</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum DockEdge
 {
-    /// <summary>画面の上端（Windowsタスクバーと干渉しにくいため初期値）</summary>
+    /// <summary>画面の上端（Windowsのタスクバーとケンカせえへんから初期値はここやで）</summary>
     Top,
-    /// <summary>画面の下端（Macの標準Dockと同じ配置）</summary>
+    /// <summary>画面の下端（昔ながらのMacのDockと同じ場所やな）</summary>
     Bottom,
-    /// <summary>画面の左端（縦並びサイドDock）</summary>
+    /// <summary>画面の左端（縦にシュッと並ぶサイドDockやで）</summary>
     Left,
-    /// <summary>画面の右端（縦並びサイドDock）</summary>
+    /// <summary>画面の右端（右利き派に人気のサイドDockやで）</summary>
     Right
 }
 
-/// <summary>Dock背景のすりガラス風テーマ</summary>
+/// <summary>Dock背景のすりガラス風テーマを選ぶやつや</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum DockTheme
 {
-    /// <summary>暗い半透明すりガラス（macOS標準ダーク風）</summary>
+    /// <summary>落ち着いたダーク半透明すりガラス（macOSっぽくてカッコええで）</summary>
     DarkGlass,
-    /// <summary>明るい半透明すりガラス</summary>
+    /// <summary>明るい半透明すりガラス（爽やか派はこっちやな）</summary>
     LightGlass
 }
 
 /// <summary>
-/// dock_config.json に永続化されるアプリ全体の設定モデルです。
+/// dock_config.json にまるっと保存されるアプリ全体の設定モデルやで。
 /// </summary>
 public sealed class DockConfig
 {
-    /// <summary>Dockを張り付ける画面端</summary>
+    /// <summary>Dockを張り付ける画面の端</summary>
     public DockEdge Edge { get; set; } = DockEdge.Top;
-    /// <summary>マルチモニタ環境でDockを表示するディスプレイ番号（0始まり）</summary>
+    /// <summary>マルチモニタのとき何番のディスプレイに出すか（0始まりやで）</summary>
     public int MonitorIndex { get; set; } = 0;
-    /// <summary>通常時の基本アイコンサイズ（DIP単位）</summary>
+    /// <summary>普段のアイコンサイズ（DIP単位）</summary>
     public double BaseIconSize { get; set; } = 48.0;
-    /// <summary>マウスホバー時の最大拡大倍率（1.0で拡大なし）</summary>
+    /// <summary>マウス乗せたときの最大拡大倍率（最大4.5倍までアホほどデカくなるで！）</summary>
     public double MaxMagnification { get; set; } = 1.65;
-    /// <summary>Mac風ホバー拡大アニメーションの有効／無効</summary>
+    /// <summary>Mac風のホバー拡大アニメーションを使うかどうか</summary>
     public bool EnableMagnification { get; set; } = true;
-    /// <summary>画面端にカーソルが触れてからDockが出現するまでの待ち時間（ms・ゆっくり操作時）</summary>
+    /// <summary>画面端にゆっくり触れたとき、何ms待ってから出すか（誤爆防止用やで）</summary>
     public int ShowDelayMs { get; set; } = 280;
-    /// <summary>Dock領域からカーソルが離れてから自動収納されるまでの待ち時間（ms）</summary>
+    /// <summary>Dockからマウス離れたあと、何ms待ってからスッと引っ込むか</summary>
     public int HideDelayMs { get; set; } = 420;
-    /// <summary>自動収納せず常に表示するピン留めモード</summary>
+    /// <summary>勝手に引っ込まんように常に表示しとくピン留めモードや</summary>
     public bool AlwaysVisible { get; set; } = false;
-    /// <summary>画面端へ勢いよく振り上げた（フリック）際にディレイ0msで即出現させる</summary>
+    /// <summary>画面端へ勢いよくシュッと振り上げたらディレイ0msで即出すフリック機能やで</summary>
     public bool EnableFlickShow { get; set; } = true;
-    /// <summary>Windows起動直後やデスクトップ表示中は作業の邪魔にならないため自動表示する</summary>
+    /// <summary>起動直後やデスクトップ見えてるときは邪魔にならんから自動で出しとくで</summary>
     public bool ShowOnDesktop { get; set; } = true;
-    /// <summary>画面の左右角（各18%：×ボタン・タブ領域）をトリガーから除外し、左ドラッグ中は出現を抑止する</summary>
+    /// <summary>画面の左右の角（×ボタンやタブ付近18%）と左ドラッグ中は無視する誤爆ガードや</summary>
     public bool ExcludeScreenCorners { get; set; } = true;
-    /// <summary>どのアプリからでも Ctrl+Shift+D でDockを瞬間召喚・収納するグローバルホットキー</summary>
+    /// <summary>どこにおっても Ctrl+Shift+D で一発召喚できるホットキーやで</summary>
     public bool EnableGlobalHotkey { get; set; } = true;
     /// <summary>すりガラス背景の配色テーマ</summary>
     public DockTheme Theme { get; set; } = DockTheme.DarkGlass;
-    /// <summary>Dock背景の不透明度（0.25〜0.98）</summary>
+    /// <summary>背景の透け具合（0.25〜0.98の範囲で調整できるで）</summary>
     public double BackgroundOpacity { get; set; } = 0.72;
-    /// <summary>Dock端に「最近使ったファイル・サーバー・URL・アプリ」スタックを表示するか</summary>
+    /// <summary>Dockの端に「最近使ったファイル・サーバー」スタックを置くかどうか</summary>
     public bool ShowRecentStack { get; set; } = true;
-    /// <summary>最近使った項目ウィンドウの1カテゴリあたり最大表示件数</summary>
+    /// <summary>最近使った項目ウィンドウの1カテゴリあたり最大表示件数やで</summary>
     public int RecentMaxCount { get; set; } = 12;
-    /// <summary>Dockに登録されたアイテム（アプリ・フォルダ・URL・区切り線・グループ）の一覧</summary>
+    /// <summary>Dockに並んでるアイコン・グループ・区切り線の全リストや</summary>
     public List<DockItem> Items { get; set; } = new();
 }
 

@@ -19,15 +19,15 @@ using Forms = System.Windows.Forms;
 namespace MacDockLauncher.Views;
 
 /// <summary>
-/// Mac Dock風のメインランチャーウィンドウです。
+/// Mac Dock風のメインランチャーウィンドウ（このアプリの主役やで！）。
 /// <para>
-/// 主な役割:
-/// ・画面4辺（上/下/左/右）への配置とDPIスケーリングを考慮した座標計算
-/// ・画面端マウスオーバーでのスライド出現／離脱時の自動収納アニメーション
-/// ・16ms補間による滑らかなMac風アイコン拡大（Magnification）
-/// ・アイテム数超過時の自動縮小スケーリング＋マウスホイールスクロール回避策
-/// ・外部ファイル／URLのドラッグ＆ドロップ登録、およびDock内ドラッグ並び替え
-/// ・Alt+Tab一覧から隠すための Win32 WS_EX_TOOLWINDOW 拡張スタイル適用
+/// 主な仕事:
+/// ・画面4辺（上/下/左/右）へのピタッと配置とDPIスケーリング対応
+/// ・画面端から加速して飛び出す＆吸い込まれる気持ちええスライドアニメーション
+/// ・WPF DirectXの垂直同期(VSync)に完全同期したGPU拡大アニメーション（背景バーは固定高さでアイコンだけ飛び出すで！）
+/// ・アイコン増えすぎたときの自動縮小＋ホイールスクロール回避策
+/// ・外部ファイル／URLのドラッグ＆ドロップ登録、シアン線(移動) vs ゴールド枠(グループ化)の3ゾーン整理
+/// ・Alt+Tab一覧に邪魔に出てこんようにする Win32 WS_EX_TOOLWINDOW 設定と Ctrl+Shift+D 瞬間召喚
 /// </para>
 /// </summary>
 public partial class DockWindow : Window
@@ -639,8 +639,8 @@ public partial class DockWindow : Window
     }
 
     /// <summary>
-    /// WPF DirectX レンダラーの垂直同期（VSync）に完全同期して毎フレーム実行される GPU アニメーションループです。
-    /// レイアウト再計算やウィンドウリサイズを一切行わず、ScaleTransform / TranslateTransform のみを更新します。
+    /// WPF DirectX レンダラーの垂直同期（VSync）に合わせて毎フレーム走るGPUアニメーションの心臓部やで！
+    /// レイアウト再計算もウィンドウリサイズも一切せえへんから、4.5倍でブンブン振ってもヌルヌル動くねん。
     /// </summary>
     private void OnCompositionTargetRendering(object? sender, EventArgs e)
     {
@@ -786,8 +786,8 @@ public partial class DockWindow : Window
     }
 
     /// <summary>
-    /// 画面端からスムーズかつ加速感のある物理イージング（出現：BackEase / 収納：ExponentialEase）＋
-    /// フェード連携でDockを出入りさせます。途中反転時も現在位置からシームレスに繋がります。
+    /// 画面の端からスッと加速して飛び出す（BackEase）＆ギュンッと吸い込まれる（ExponentialEase）
+    /// 気持ちええ出入りアニメーションやで。途中でマウス戻してもワープせんとそのまま引き返す賢い子や！
     /// </summary>
     private void AnimateSlide(bool show)
     {

@@ -16,7 +16,7 @@ public sealed class LaunchHistoryEntry
 }
 
 /// <summary>
-/// Dockから起動したアプリ・URL・ファイル・サーバーの履歴を永続記録します。
+/// Dockから起動したアプリ・URL・ファイル・サーバーの履歴をこつこつJSONに記録しとく係やで。
 /// </summary>
 public static class RecentHistoryService
 {

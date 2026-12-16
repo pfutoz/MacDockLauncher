@@ -4,8 +4,8 @@ using Microsoft.Win32;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// 現在のWindowsユーザーのスタートアップ（HKCU\...\Run）へ本アプリを登録・解除するサービスです。
-/// HKEY_CURRENT_USER を使用するため管理者権限なしで安全に切り替えできます。
+/// 今ログインしてるWindowsユーザーのスタートアップ（HKCU\...\Run）へ自動起動を登録・解除する係やで。
+/// HKCU やから管理者権限いらんのがめっちゃ気楽やな！
 /// </summary>
 public static class StartupService
 {

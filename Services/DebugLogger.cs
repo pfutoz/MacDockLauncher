@@ -4,7 +4,8 @@ using System.IO;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// クラッシュ・フリーズ調査用の詳細ログを %LocalAppData%\MacDockLauncher\debug.log に記録します。
+/// 「なんか落ちた！」「固まった！」ってときに犯人を一発で見つけるためのログを
+/// %LocalAppData%\MacDockLauncher\debug.log に記録しとく係やで。
 /// </summary>
 public static class DebugLogger
 {

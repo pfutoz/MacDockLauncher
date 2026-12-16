@@ -12,10 +12,10 @@ using MacDockLauncher.Models;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// 登録アイテム（アプリ・フォルダ・URL・グループ・特殊シェル）のアイコンを抽出・生成・メモリキャッシュするサービスです。
+/// Dockに並べるアイテム（アプリ・フォルダ・URL・グループ・特殊シェル）のアイコンを引っこ抜いてキャッシュする係やで。
 /// <para>
-/// Win32 API の SHGetFileInfo + SHGetImageList (SHIL_EXTRALARGE: 48x48) を優先使用して高解像度アイコンを取得し、
-/// 取得できない場合は 32x32 LargeIcon やWPFベクターバッジアイコンへ安全にフォールバックします。
+/// Win32 API の SHGetFileInfo + SHGetImageList (SHIL_JUMBO: 256x256 → SHIL_EXTRALARGE: 48x48) で
+/// なるべく高画質なアイコンを取ってくるで。256px非対応で左上に豆みたいにちっこく描かれたやつも自動で切り抜いたるわ！
 /// </para>
 /// </summary>
 public static class IconExtractor

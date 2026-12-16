@@ -7,11 +7,11 @@ using MacDockLauncher.Models;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// PCにインストールされているアプリや標準Windowsフォルダ・管理ツールを自動検出し、
-/// 初期プリセット構成を生成するサービスです。
+/// PCに入ってるアプリやWindowsの便利なフォルダ・管理ツールを勝手に探して、
+/// ええ感じの初期プリセットを組み立ててくれるサービスやで。
 /// <para>
-/// ・<see cref="BuildStandardItems"/>: 一般のWindows PC向けの汎用プリセット（導入済みのみ自動登録）
-/// ・<see cref="BuildInternalHospitalItems"/>: 院内専用ツール群（隠し機能からのみ呼び出し）
+/// ・<see cref="BuildStandardItems"/>: 一般のWindows PC向けの汎用プリセット（入ってへんアプリは勝手にスルーするで）
+/// ・<see cref="BuildInternalHospitalItems"/>: 院内専用ツール群（隠しコマンド知ってる人だけが出せる裏ワザや！）
 /// </para>
 /// </summary>
 public static class DefaultPresetService

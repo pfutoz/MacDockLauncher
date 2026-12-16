@@ -9,18 +9,18 @@ using Drawing = System.Drawing;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// 画面端へのマウスカーソル進入・フリック速度・誤爆ガード（左右角除外＆左ドラッグ抑止）・
-/// デスクトップ表示時の自動出現を低負荷で監視する次世代トリガーエンジンです。
+/// 画面端へのカーソル進入・フリックの勢い・誤爆ガード（左右の角除外＆左ドラッグ抑止）・
+/// デスクトップ見えてるときの自動出現を低負荷で見張ってる番人クラスやで。
 /// </summary>
 public sealed class ScreenEdgeMonitor : IDisposable
 {
-    /// <summary>画面最端トリガー幅（2pxに厳密化してタイトルバー・タブ操作の誤爆を防止）</summary>
+    /// <summary>画面のほんまの端っこ判定幅（2pxに絞ることでタブや×ボタンでの誤爆を防いでんねん）</summary>
     public const int TriggerThicknessPx = 2;
 
-    /// <summary>画面両端（角）の除外割合（各18%：最大化ウィンドウの「×」ボタンや左端タブを回避）</summary>
+    /// <summary>画面の両端（角）を無視する割合（各18%：右上の×ボタンとか左端タブで勝手に飛び出したらうざいやろ？）</summary>
     public const double CornerExcludeRatio = 0.18;
 
-    /// <summary>高速フリックとみなす画面端方向への進入速度閾値（物理px/秒）</summary>
+    /// <summary>「よしDock呼ぶで！」って勢いよく振り上げた（フリック）とみなす速度ライン（物理px/秒）</summary>
     public const double FlickSpeedThresholdPxPerSec = 650.0;
 
     private readonly DispatcherTimer _pollTimer;

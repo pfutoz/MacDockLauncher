@@ -11,11 +11,11 @@ using Microsoft.Win32;
 namespace MacDockLauncher.Views;
 
 /// <summary>
-/// MacDockLauncher の自己完結型GUIインストーラ／アンインストーラウィンドウです。
+/// MacDockLauncher の完全自己完結型GUIインストーラ／アンインストーラやで！
 /// <para>
-/// ファイル名に "Setup" を含む場合（MacDockLauncher_Setup.exe）または --install 引数で起動すると
-/// 本セットアップ画面が開き、%LocalAppData%\Programs\MacDockLauncher へのコピー・ショートカット作成・
-/// スタートアップ登録・Windows「アプリと機能」へのアンインストール情報登録を管理者権限なしで実行します。
+/// ファイル名に "Setup" が入ってたら（MacDockLauncher_Setup.exe）自動的にセットアップ画面が開いて、
+/// %LocalAppData%\Programs\MacDockLauncher へのコピー・ショートカット・自動起動・
+/// Windows「アプリと機能」へのアンインストール登録まで管理者権限なしでぜんぶやったるで！
 /// </para>
 /// </summary>
 public partial class InstallerWindow : Window

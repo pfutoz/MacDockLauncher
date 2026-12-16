@@ -3,28 +3,28 @@ using System;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// GPUの TranslateTransform / ScaleTransform に渡すための、
-/// 各スロットの押し出しオフセットと背景バーの拡大後主軸長さを表します。
+/// GPUの TranslateTransform / ScaleTransform にそのまま渡すための、
+/// 各スロットの押し出し量と背景バーの拡大後サイズをまとめた結果やで。
 /// </summary>
 public sealed record MagnificationLayoutResult(
     double[] Offsets,
     double ExpandedTotalLength);
 
 /// <summary>
-/// Mac Dock風のアイコン拡大（Magnification）サイズと、
-/// レイアウト再計算なしでGPU描画するための押し出しオフセットを算出する純粋ロジックです。
+/// Mac Dockみたいなヌルヌル拡大（Magnification）のサイズと、
+/// レイアウト再計算なしでGPU描画するための押し出しオフセットを計算する純粋ロジックやで。
 /// </summary>
 public static class MagnificationCalculator
 {
     /// <summary>
-    /// 指定されたマウス位置（未拡大時の静止座標系）に対して、各アイコンの目標サイズ（px）を算出します。
-    /// 拡大後の座標ではなく静止中心座標を使うことで、高倍率時のフィードバック発振（ガビガビ震え）を防ぎます。
+    /// マウス位置（未拡大の静止座標）に対して、各アイコンが目指すサイズ（px）を計算するで。
+    /// 拡大後のズレた座標やなく静止中心座標を使うことで、高倍率のときのガビガビ発振を完全に防いでんねん。
     /// </summary>
-    /// <param name="itemCenters">Dock主軸上の各アイコン静止中心座標</param>
-    /// <param name="mousePosition">Dock主軸上のマウス座標（範囲外の場合は null）</param>
+    /// <param name="itemCenters">Dock主軸上の各アイコンの静止中心座標</param>
+    /// <param name="mousePosition">Dock主軸上のマウス座標（範囲外なら null やで）</param>
     /// <param name="baseSize">基本アイコンサイズ</param>
-    /// <param name="maxMagnification">最大拡大倍率（1.0〜4.5）</param>
-    /// <param name="enabled">拡大アニメーションが有効か</param>
+    /// <param name="maxMagnification">最大拡大倍率（1.0〜4.5倍までイケるで）</param>
+    /// <param name="enabled">拡大アニメーションがONかどうか</param>
     public static double[] CalculateSizes(
         double[] itemCenters,
         double? mousePosition,
@@ -40,7 +40,7 @@ public static class MagnificationCalculator
         }
 
         double clampedMag = Math.Clamp(maxMagnification, 1.0, 4.5);
-        // 影響半径: 高倍率ほど両隣もなだらかに連動して波打つMac Dock風カーブ
+        // 影響半径: 倍率が高いほど両隣もダイナミックに波打つように広げてんねん
         double influenceRadius = baseSize * (2.6 + Math.Max(0.0, clampedMag - 1.5) * 0.3);
         double mouse = mousePosition.Value;
 
@@ -53,7 +53,7 @@ public static class MagnificationCalculator
             }
             else
             {
-                // 滑らかなコサインベル曲線 (0..1)
+                // 滑らかなコサインベル曲線 (0..1) でええ感じに膨らますで
                 double ratio = (Math.Cos(Math.PI * distance / influenceRadius) + 1.0) * 0.5;
                 double scale = 1.0 + (clampedMag - 1.0) * ratio;
                 result[i] = baseSize * scale;
@@ -64,8 +64,8 @@ public static class MagnificationCalculator
     }
 
     /// <summary>
-    /// 各スロットの未拡大時サイズと現在スケールから、アイコン同士が重ならないように
-    /// 中央基準で左右（上下）へ滑らかに押し出す GPU TranslateTransform オフセットを算出します。
+    /// 各スロットの未拡大サイズと今の倍率から、アイコン同士が重ならんように
+    /// 真ん中基準で左右（上下）へスッと押し出す GPU TranslateTransform の量を計算するで。
     /// </summary>
     /// <param name="slotBaseLengths">各スロット（アイコン・セパレータ）の未拡大時の主軸占有幅</param>
     /// <param name="slotScales">各スロットの現在スケール（セパレータは 1.0）</param>

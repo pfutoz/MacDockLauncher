@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// URLアイテム向けにサイトのファビコンを非同期取得・ローカルキャッシュします。
-/// 院内サイト（localhost / プライベートIP）と外部サイトの両方に対応します。
+/// URLアイテム用にWebサイトのファビコンを裏でこっそり取得してローカルにキャッシュしとく係やで。
+/// 社内LANのサイト（localhost / プライベートIP）も外部サイトもバッチリ対応してんねん。
 /// </summary>
 public static partial class FaviconService
 {

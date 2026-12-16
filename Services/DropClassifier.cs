@@ -5,7 +5,7 @@ using MacDockLauncher.Models;
 namespace MacDockLauncher.Services;
 
 /// <summary>
-/// ドロップされたファイルパスやテキストからDockItemを生成します。
+/// Dockへポイッとドロップされたファイルやフォルダ、URL文字列を判別して DockItem に変換する係やで。
 /// </summary>
 public static class DropClassifier
 {

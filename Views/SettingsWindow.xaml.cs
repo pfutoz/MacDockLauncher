@@ -222,7 +222,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// 【隠し機能トリガー①】画面左下のバージョン表記を2秒以内に5回連続クリックすると院内ツール登録を発動します。
+    /// 【隠しコマンド①】画面左下のバージョン文字を2秒以内に5回連打したら院内専用ツールが出てくる裏ワザやで！
     /// </summary>
     private void VersionLabel_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
@@ -243,7 +243,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// 【隠し機能トリガー②】設定画面で Ctrl + Shift + O を押すと院内ツール登録を発動します。
+    /// 【隠しコマンド②】設定画面で Ctrl + Shift + O（OnokaiのOやで！）を押しても院内ツール登録が発動するで。
     /// </summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -256,7 +256,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// 【隠し機能本体】院内専用ツール群（MALL3 ClickOnce本体・小野会 192.168.1.16 院内Web群）を現在の設定へ追加します。
+    /// 【隠しコマンド本体】院内専用ツール（MALL3 ClickOnce本体＆小野会 192.168.1.16 院内Web群）をこっそり追加するで。
     /// </summary>
     private void TriggerInternalHospitalPreset()
     {
