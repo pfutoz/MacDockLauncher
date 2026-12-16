@@ -35,6 +35,7 @@ public sealed class ScreenEdgeMonitor : IDisposable
 
     private DateTime? _edgeEnteredAt;
     private DateTime? _dockLeftAt;
+    private bool _wasDesktopActive;
 
     public bool IsPaused { get; set; }
 
@@ -167,7 +168,8 @@ public sealed class ScreenEdgeMonitor : IDisposable
         }
 
         // ピン留めモードまたはデスクトップ表示時（コンテキスト認識）は自動表示を維持
-        bool desktopActive = config.ShowOnDesktop && IsDesktopForeground();
+        bool desktopActive = config.ShowOnDesktop && IsDesktopForeground(_wasDesktopActive);
+        _wasDesktopActive = desktopActive;
         if (config.AlwaysVisible || desktopActive)
         {
             _dockLeftAt = null;
@@ -247,9 +249,9 @@ public sealed class ScreenEdgeMonitor : IDisposable
     private static bool IsLeftMouseButtonDown() => (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
 
     /// <summary>
-    /// 現在フォアグラウンドにあるウィンドウがデスクトップ（Progman / WorkerW）かを判定します。
+    /// 現在フォアグラウンドにあるウィンドウがデスクトップ（Progman / WorkerW / Shell_TrayWnd）かを判定します。
     /// </summary>
-    private static bool IsDesktopForeground()
+    private static bool IsDesktopForeground(bool wasDesktopActive)
     {
         try
         {
@@ -257,6 +259,14 @@ public sealed class ScreenEdgeMonitor : IDisposable
             if (hwnd == IntPtr.Zero)
             {
                 return true;
+            }
+
+            // デスクトップ表示中にDock自身がアクティブになっても直前のデスクトップ状態を維持する
+            // （通常アプリ作業中にDockをクリックした場合はデスクトップ扱いしない）
+            _ = GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == (uint)Environment.ProcessId)
+            {
+                return wasDesktopActive;
             }
 
             var sb = new StringBuilder(64);
@@ -268,7 +278,8 @@ public sealed class ScreenEdgeMonitor : IDisposable
 
             string cls = sb.ToString();
             return cls.Equals("Progman", StringComparison.OrdinalIgnoreCase) ||
-                   cls.Equals("WorkerW", StringComparison.OrdinalIgnoreCase);
+                   cls.Equals("WorkerW", StringComparison.OrdinalIgnoreCase) ||
+                   cls.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
@@ -302,4 +313,7 @@ public sealed class ScreenEdgeMonitor : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }
