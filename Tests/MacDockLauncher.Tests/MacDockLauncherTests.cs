@@ -35,6 +35,25 @@ public class MagnificationCalculatorTests
         Assert.All(disabled, s => Assert.Equal(48, s));
         Assert.All(noMouse, s => Assert.Equal(48, s));
     }
+
+    [Fact]
+    public void CalculateOffsets_PushesNeighborsSymmetricallyWhenCenterScalesUp()
+    {
+        double[] baseLengths = { 62, 62, 62, 62, 62 };
+        double[] unscaled = { 1.0, 1.0, 1.0, 1.0, 1.0 };
+        var rest = MagnificationCalculator.CalculateOffsets(baseLengths, unscaled, iconBaseSize: 48);
+        Assert.All(rest.Offsets, o => Assert.Equal(0.0, o, precision: 3));
+        Assert.Equal(310.0, rest.ExpandedTotalLength, precision: 3);
+
+        // 中央アイコンのみ2倍拡大 -> 中央オフセットは0、左右は対称に外側へ押し出される
+        double[] centerBig = { 1.0, 1.2, 2.0, 1.2, 1.0 };
+        var expanded = MagnificationCalculator.CalculateOffsets(baseLengths, centerBig, iconBaseSize: 48);
+        Assert.Equal(0.0, expanded.Offsets[2], precision: 3);
+        Assert.True(expanded.Offsets[1] < 0);
+        Assert.Equal(-expanded.Offsets[1], expanded.Offsets[3], precision: 3);
+        Assert.Equal(-expanded.Offsets[0], expanded.Offsets[4], precision: 3);
+        Assert.True(expanded.ExpandedTotalLength > 310.0);
+    }
 }
 
 public class ConfigServiceTests

@@ -8,34 +8,48 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
-        SizeToContent="WidthAndHeight"
+        SizeToContent="Manual"
         AllowDrop="True"
         DragOver="Window_DragOver"
         Drop="Window_Drop">
 
-    <Grid x:Name="RootGrid" Margin="18">
+    <!-- 透明キャンバス: Background=null のためアイコン・背景バー以外の透明余白は背後のアプリへクリック透過する -->
+    <Grid x:Name="RootGrid" Margin="18" ClipToBounds="False">
         <Grid.RenderTransform>
             <TranslateTransform x:Name="SlideTransform" X="0" Y="0"/>
         </Grid.RenderTransform>
 
+        <!-- 層1: すりガラス背景ピル（高さ/幅は初期アイコンサイズで固定し、拡大しても伸びない。BitmapCacheでシャドウ再計算ゼロ） -->
         <Border x:Name="DockBorder"
                 CornerRadius="20"
-                Padding="12,10"
                 BorderThickness="1"
                 SnapsToDevicePixels="True"
+                RenderTransformOrigin="0.5,0.5"
                 MouseRightButtonUp="DockBorder_MouseRightButtonUp">
+            <Border.CacheMode>
+                <BitmapCache/>
+            </Border.CacheMode>
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="DockBarScale" ScaleX="1" ScaleY="1"/>
+            </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.35" Color="#000000"/>
+                <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.35" Color="#000000"/>
             </Border.Effect>
-
-            <ScrollViewer x:Name="DockScrollViewer"
-                          HorizontalScrollBarVisibility="Hidden"
-                          VerticalScrollBarVisibility="Hidden"
-                          CanContentScroll="False"
-                          PreviewMouseWheel="DockScrollViewer_PreviewMouseWheel">
-                <StackPanel x:Name="ItemsPanel" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-            </ScrollViewer>
         </Border>
+
+        <!-- 層2: アイコン前景層（背景バーから飛び出して拡大可能。超大量登録時のみホイールスクロール有効化） -->
+        <ScrollViewer x:Name="DockScrollViewer"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Disabled"
+                      CanContentScroll="False"
+                      ClipToBounds="False"
+                      Background="{x:Null}"
+                      PreviewMouseWheel="DockScrollViewer_PreviewMouseWheel">
+            <StackPanel x:Name="ItemsPanel"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        ClipToBounds="False"/>
+        </ScrollViewer>
     </Grid>
 </Window>
-

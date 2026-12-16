@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -39,11 +40,17 @@ public partial class DockWindow : Window
     private readonly Action _openSettingsAction;
     private readonly Action _exitAction;
     private readonly ScreenEdgeMonitor _edgeMonitor;
-    private readonly DispatcherTimer _animTimer;
-    private readonly List<DockItemVisual> _visuals = new();
+    private readonly List<DockSlot> _slots = new();
+    private readonly Stopwatch _renderClock = new();
 
     private DockConfig _config;
     private DockLayoutMetrics _layoutMetrics = new(48.0, 1.65, 1600.0, false);
+    private double _restBarLength = 200.0;
+    private double _barThickness = 72.0;
+    private double _currentMaxScale = 1.0;
+    private double? _smoothedMouseAxis;
+    private double _lastRenderSec;
+    private bool _isRenderingHooked;
     private bool _isShown;
     private bool _isAnimatingOut;
     private bool _isDraggingInternal;
@@ -60,7 +67,6 @@ public partial class DockWindow : Window
     private Border? _dragSourceBorder;
     private Border? _dropHighlightBorder;
     private DropZoneMode _dropZoneMode = DropZoneMode.None;
-    private Drawing.Point? _lastCursorPhysical;
     private DockPopupWindow? _activePopup;
     private RecentCenterWindow? _recentWindow;
 
@@ -78,13 +84,6 @@ public partial class DockWindow : Window
         _exitAction = exitAction;
 
         SourceInitialized += OnSourceInitialized;
-        SizeChanged += (_, _) =>
-        {
-            if (IsVisible)
-            {
-                RepositionWindow();
-            }
-        };
 
         _edgeMonitor = new ScreenEdgeMonitor(
             () => _config,
@@ -92,13 +91,6 @@ public partial class DockWindow : Window
             GetDockPhysicalBounds);
         _edgeMonitor.RequestShow += ShowDock;
         _edgeMonitor.RequestHide += HideDock;
-        _edgeMonitor.CursorMoved += OnGlobalCursorMoved;
-
-        _animTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
-        _animTimer.Tick += OnAnimationTick;
 
         ApplyConfig(_config, showImmediately: false);
         _edgeMonitor.Start();
@@ -170,10 +162,7 @@ public partial class DockWindow : Window
             AnimateSlide(show: true);
         }
 
-        if (!_animTimer.IsEnabled)
-        {
-            _animTimer.Start();
-        }
+        StartVSyncRendering();
     }
 
     public void HideDock()
@@ -185,15 +174,38 @@ public partial class DockWindow : Window
 
         _isAnimatingOut = true;
         _isShown = false;
-        _lastCursorPhysical = null;
+        _smoothedMouseAxis = null;
         AnimateSlide(show: false);
     }
 
     public void CloseCleanly()
     {
-        _animTimer.Stop();
+        StopVSyncRendering();
         _edgeMonitor.Dispose();
         Close();
+    }
+
+    private void StartVSyncRendering()
+    {
+        if (_isRenderingHooked)
+        {
+            return;
+        }
+        _renderClock.Restart();
+        _lastRenderSec = 0.0;
+        CompositionTarget.Rendering += OnCompositionTargetRendering;
+        _isRenderingHooked = true;
+    }
+
+    private void StopVSyncRendering()
+    {
+        if (!_isRenderingHooked)
+        {
+            return;
+        }
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _renderClock.Stop();
+        _isRenderingHooked = false;
     }
 
     private void ApplyTheme()
@@ -214,14 +226,14 @@ public partial class DockWindow : Window
     private void RebuildItems()
     {
         ItemsPanel.Children.Clear();
-        _visuals.Clear();
+        _slots.Clear();
 
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         ItemsPanel.Orientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical;
 
         // 対象ディスプレイの主軸幅（高さ）に基づき、画面に収まる実効アイコンサイズ＆スクロール要否を算出
         UpdateLayoutMetrics();
-        ApplyScrollViewportConstraints(isHorizontal);
+        ApplyTwoLayerLayoutAlignment(isHorizontal);
 
         if (_config.Items.Count == 0)
         {
@@ -234,6 +246,7 @@ public partial class DockWindow : Window
                 VerticalAlignment = VerticalAlignment.Center
             };
             ItemsPanel.Children.Add(hint);
+            ConfigureFixedCanvasWindow(isHorizontal, restItemsLength: 220.0);
             return;
         }
 
@@ -241,14 +254,15 @@ public partial class DockWindow : Window
         {
             if (item.Type == DockItemType.Separator)
             {
-                UIElement sep = CreateSeparatorVisual(item, isHorizontal);
-                ItemsPanel.Children.Add(sep);
+                DockSlot sepSlot = CreateSeparatorSlot(item, isHorizontal);
+                _slots.Add(sepSlot);
+                ItemsPanel.Children.Add(sepSlot.Element);
                 continue;
             }
 
-            DockItemVisual visual = CreateItemVisual(item, isHorizontal);
-            _visuals.Add(visual);
-            ItemsPanel.Children.Add(visual.Container);
+            DockSlot iconSlot = CreateItemSlot(item, isHorizontal);
+            _slots.Add(iconSlot);
+            ItemsPanel.Children.Add(iconSlot.Element);
         }
 
         // 今のMacのDock風: 右端（下端）に区切り線＋「最近使ったファイル・サーバー」スタックを常設
@@ -256,14 +270,25 @@ public partial class DockWindow : Window
         {
             if (_config.Items.Count > 0)
             {
-                ItemsPanel.Children.Add(CreateStaticDivider(isHorizontal));
+                DockSlot divSlot = CreateStaticDividerSlot(isHorizontal);
+                _slots.Add(divSlot);
+                ItemsPanel.Children.Add(divSlot.Element);
             }
 
-            DockItemVisual recentVisual = CreateRecentStackVisual(isHorizontal);
-            _visuals.Add(recentVisual);
-            ItemsPanel.Children.Add(recentVisual.Container);
+            DockSlot recentSlot = CreateRecentStackSlot(isHorizontal);
+            _slots.Add(recentSlot);
+            ItemsPanel.Children.Add(recentSlot.Element);
         }
 
+        // 未拡大時の静止中心座標(RestCenter)と全体長を事前計算（フィードバック発振ゼロの要）
+        double cursor = 0.0;
+        foreach (DockSlot slot in _slots)
+        {
+            slot.RestCenter = cursor + slot.BaseSlotLength * 0.5;
+            cursor += slot.BaseSlotLength;
+        }
+
+        ConfigureFixedCanvasWindow(isHorizontal, restItemsLength: cursor);
         UpdateLayout();
         if (IsVisible)
         {
@@ -271,13 +296,138 @@ public partial class DockWindow : Window
         }
     }
 
-    private UIElement CreateStaticDivider(bool isHorizontal)
+    /// <summary>
+    /// 2層構造（固定背景バー＋前面アイコン層）の配置アライメントを辺ごとに設定します。
+    /// 背景バーの高さ（左右配置時は幅）は基本アイコンサイズ分で完全固定し、アイコンだけが飛び出します。
+    /// </summary>
+    private void ApplyTwoLayerLayoutAlignment(bool isHorizontal)
+    {
+        double baseSize = _layoutMetrics.EffectiveIconSize;
+        _barThickness = baseSize + 24.0;
+        const double iconInsetFromEdge = 8.0;
+
+        switch (_config.Edge)
+        {
+            case DockEdge.Top:
+                DockBorder.HorizontalAlignment = HorizontalAlignment.Center;
+                DockBorder.VerticalAlignment = VerticalAlignment.Top;
+                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Center;
+                DockScrollViewer.VerticalAlignment = VerticalAlignment.Top;
+                DockScrollViewer.Margin = new Thickness(0, iconInsetFromEdge, 0, 0);
+                break;
+            case DockEdge.Bottom:
+                DockBorder.HorizontalAlignment = HorizontalAlignment.Center;
+                DockBorder.VerticalAlignment = VerticalAlignment.Bottom;
+                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Center;
+                DockScrollViewer.VerticalAlignment = VerticalAlignment.Bottom;
+                DockScrollViewer.Margin = new Thickness(0, 0, 0, iconInsetFromEdge);
+                break;
+            case DockEdge.Left:
+                DockBorder.HorizontalAlignment = HorizontalAlignment.Left;
+                DockBorder.VerticalAlignment = VerticalAlignment.Center;
+                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Left;
+                DockScrollViewer.VerticalAlignment = VerticalAlignment.Center;
+                DockScrollViewer.Margin = new Thickness(iconInsetFromEdge, 0, 0, 0);
+                break;
+            case DockEdge.Right:
+                DockBorder.HorizontalAlignment = HorizontalAlignment.Right;
+                DockBorder.VerticalAlignment = VerticalAlignment.Center;
+                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Right;
+                DockScrollViewer.VerticalAlignment = VerticalAlignment.Center;
+                DockScrollViewer.Margin = new Thickness(0, 0, iconInsetFromEdge, 0);
+                break;
+        }
+
+        // 通常時は ScrollViewer のクリップを完全無効化してオーバーハング拡大を許可。
+        // 超大量登録時（NeedsScroll == true）のみホイールスクロールを有効化する。
+        if (_layoutMetrics.NeedsScroll)
+        {
+            DockScrollViewer.HorizontalScrollBarVisibility = isHorizontal ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
+            DockScrollViewer.VerticalScrollBarVisibility = isHorizontal ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
+            DockScrollViewer.ClipToBounds = true;
+            double maxExtent = Math.Max(200.0, _layoutMetrics.MaxContainerExtent - 40.0);
+            DockScrollViewer.MaxWidth = isHorizontal ? maxExtent : double.PositiveInfinity;
+            DockScrollViewer.MaxHeight = isHorizontal ? double.PositiveInfinity : maxExtent;
+        }
+        else
+        {
+            DockScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            DockScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            DockScrollViewer.ClipToBounds = false;
+            DockScrollViewer.MaxWidth = double.PositiveInfinity;
+            DockScrollViewer.MaxHeight = double.PositiveInfinity;
+        }
+    }
+
+    /// <summary>
+    /// 拡大オーバーハング分を事前確保した固定ウィンドウサイズと背景バー静止サイズを設定します。
+    /// アニメーション中にOSウィンドウサイズを変えないことでDWMテクスチャ再確保とガビガビを根絶します。
+    /// </summary>
+    private void ConfigureFixedCanvasWindow(bool isHorizontal, double restItemsLength)
+    {
+        double baseSize = _layoutMetrics.EffectiveIconSize;
+        double maxMag = _config.EnableMagnification ? _layoutMetrics.EffectiveMaxMagnification : 1.0;
+        double maxIconSize = baseSize * maxMag;
+
+        // 背景バーの静止サイズ（交差軸は常に _barThickness で完全固定）
+        const double barSidePadding = 24.0;
+        double barLen = Math.Min(_layoutMetrics.MaxContainerExtent, restItemsLength + barSidePadding);
+        _restBarLength = Math.Max(120.0, barLen);
+
+        DockBarScale.ScaleX = 1.0;
+        DockBarScale.ScaleY = 1.0;
+
+        if (isHorizontal)
+        {
+            DockBorder.Width = _restBarLength;
+            DockBorder.Height = _barThickness;
+        }
+        else
+        {
+            DockBorder.Width = _barThickness;
+            DockBorder.Height = _restBarLength;
+        }
+
+        // 拡大時に横（縦）方向へ広がる最大余裕幅を事前確保した固定ウィンドウサイズ
+        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
+        double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+        double screenMain = isHorizontal ? screen.Bounds.Width / scaleX : screen.Bounds.Height / scaleY;
+
+        double expandMargin = _config.EnableMagnification ? Math.Max(80.0, (maxMag - 1.0) * baseSize * 3.2) : 40.0;
+        double fixedMain = Math.Min(screenMain, _restBarLength + expandMargin + 36.0);
+        double fixedCross = Math.Ceiling(Math.Max(_barThickness, maxIconSize + 16.0) + 48.0);
+
+        if (isHorizontal)
+        {
+            Width = Math.Ceiling(fixedMain);
+            Height = fixedCross;
+        }
+        else
+        {
+            Width = fixedCross;
+            Height = Math.Ceiling(fixedMain);
+        }
+    }
+
+    private Point GetEdgeTransformOrigin() => _config.Edge switch
+    {
+        DockEdge.Top => new Point(0.5, 0.0),
+        DockEdge.Bottom => new Point(0.5, 1.0),
+        DockEdge.Left => new Point(0.0, 0.5),
+        DockEdge.Right => new Point(1.0, 0.5),
+        _ => new Point(0.5, 0.5)
+    };
+
+    private DockSlot CreateStaticDividerSlot(bool isHorizontal)
     {
         Brush sepBrush = _config.Theme == DockTheme.LightGlass
             ? new SolidColorBrush(Color.FromArgb(120, 100, 116, 139))
             : new SolidColorBrush(Color.FromArgb(110, 226, 232, 240));
 
-        return new Rectangle
+        var offsetTx = new TranslateTransform(0, 0);
+        var rect = new Rectangle
         {
             Fill = sepBrush,
             RadiusX = 1,
@@ -286,11 +436,14 @@ public partial class DockWindow : Window
             Height = isHorizontal ? _layoutMetrics.EffectiveIconSize * 0.72 : 2,
             Margin = isHorizontal ? new Thickness(7, 4, 7, 4) : new Thickness(4, 7, 4, 7),
             VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Center,
+            RenderTransform = offsetTx
         };
+
+        return new DockSlot(null, rect, isIcon: false, baseSlotLength: 16.0, new ScaleTransform(1, 1), offsetTx, new TranslateTransform(0, 0));
     }
 
-    private DockItemVisual CreateRecentStackVisual(bool isHorizontal)
+    private DockSlot CreateRecentStackSlot(bool isHorizontal)
     {
         double baseSize = _layoutMetrics.EffectiveIconSize;
         var dummyItem = new DockItem { Id = "__RECENT_STACK__", Type = DockItemType.Group, Title = "最近使ったファイル・サーバー" };
@@ -305,6 +458,14 @@ public partial class DockWindow : Window
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
 
+        var scaleTx = new ScaleTransform(1.0, 1.0);
+        var offsetTx = new TranslateTransform(0, 0);
+        var bounceTx = new TranslateTransform(0, 0);
+        var txGroup = new TransformGroup();
+        txGroup.Children.Add(scaleTx);
+        txGroup.Children.Add(offsetTx);
+        txGroup.Children.Add(bounceTx);
+
         var container = new Border
         {
             Child = img,
@@ -314,31 +475,23 @@ public partial class DockWindow : Window
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
             ToolTip = CreateStyledToolTip("最近使ったファイル・サーバー"),
-            RenderTransform = new TranslateTransform(0, 0),
-            HorizontalAlignment = _config.Edge switch
-            {
-                DockEdge.Left => HorizontalAlignment.Left,
-                DockEdge.Right => HorizontalAlignment.Right,
-                _ => HorizontalAlignment.Center
-            },
-            VerticalAlignment = _config.Edge switch
-            {
-                DockEdge.Top => VerticalAlignment.Top,
-                DockEdge.Bottom => VerticalAlignment.Bottom,
-                _ => VerticalAlignment.Center
-            }
+            RenderTransformOrigin = GetEdgeTransformOrigin(),
+            RenderTransform = txGroup,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
 
         container.MouseLeftButtonUp += (_, _) => OpenRecentPopup(container);
-        return new DockItemVisual(dummyItem, container, img, baseSize);
+        return new DockSlot(dummyItem, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
     }
 
-    private UIElement CreateSeparatorVisual(DockItem item, bool isHorizontal)
+    private DockSlot CreateSeparatorSlot(DockItem item, bool isHorizontal)
     {
         Brush sepBrush = _config.Theme == DockTheme.LightGlass
             ? new SolidColorBrush(Color.FromArgb(110, 100, 116, 139))
             : new SolidColorBrush(Color.FromArgb(100, 226, 232, 240));
 
+        var offsetTx = new TranslateTransform(0, 0);
         var rect = new Rectangle
         {
             Fill = sepBrush,
@@ -350,14 +503,15 @@ public partial class DockWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
             Tag = item,
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            RenderTransform = offsetTx
         };
 
         rect.ContextMenu = BuildSeparatorContextMenu(item);
-        return rect;
+        return new DockSlot(item, rect, isIcon: false, baseSlotLength: 14.0, new ScaleTransform(1, 1), offsetTx, new TranslateTransform(0, 0));
     }
 
-    private DockItemVisual CreateItemVisual(DockItem item, bool isHorizontal)
+    private DockSlot CreateItemSlot(DockItem item, bool isHorizontal)
     {
         double baseSize = _layoutMetrics.EffectiveIconSize;
         var img = new Image
@@ -383,6 +537,14 @@ public partial class DockWindow : Window
             });
         }
 
+        var scaleTx = new ScaleTransform(1.0, 1.0);
+        var offsetTx = new TranslateTransform(0, 0);
+        var bounceTx = new TranslateTransform(0, 0);
+        var txGroup = new TransformGroup();
+        txGroup.Children.Add(scaleTx);
+        txGroup.Children.Add(offsetTx);
+        txGroup.Children.Add(bounceTx);
+
         var container = new Border
         {
             Child = img,
@@ -393,19 +555,10 @@ public partial class DockWindow : Window
             Cursor = Cursors.Hand,
             Tag = item,
             ToolTip = CreateStyledToolTip(item.Title),
-            RenderTransform = new TranslateTransform(0, 0),
-            HorizontalAlignment = _config.Edge switch
-            {
-                DockEdge.Left => HorizontalAlignment.Left,
-                DockEdge.Right => HorizontalAlignment.Right,
-                _ => HorizontalAlignment.Center
-            },
-            VerticalAlignment = _config.Edge switch
-            {
-                DockEdge.Top => VerticalAlignment.Top,
-                DockEdge.Bottom => VerticalAlignment.Bottom,
-                _ => VerticalAlignment.Center
-            }
+            RenderTransformOrigin = GetEdgeTransformOrigin(),
+            RenderTransform = txGroup,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
 
         container.ContextMenu = BuildItemContextMenu(item);
@@ -417,7 +570,7 @@ public partial class DockWindow : Window
         container.Drop += ItemContainer_Drop;
         container.AllowDrop = true;
 
-        return new DockItemVisual(item, container, img, baseSize);
+        return new DockSlot(item, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
     }
 
     private static ToolTip CreateStyledToolTip(string text)
@@ -435,36 +588,53 @@ public partial class DockWindow : Window
         };
     }
 
-    private void OnGlobalCursorMoved(Drawing.Point cursorPhysical)
+    /// <summary>
+    /// WPF DirectX レンダラーの垂直同期（VSync）に完全同期して毎フレーム実行される GPU アニメーションループです。
+    /// レイアウト再計算やウィンドウリサイズを一切行わず、ScaleTransform / TranslateTransform のみを更新します。
+    /// </summary>
+    private void OnCompositionTargetRendering(object? sender, EventArgs e)
     {
-        _lastCursorPhysical = cursorPhysical;
-    }
-
-    private void OnAnimationTick(object? sender, EventArgs e)
-    {
-        if (!_isShown || _visuals.Count == 0)
+        if (!_isShown || _slots.Count == 0)
         {
             if (!_isShown && !_isAnimatingOut)
             {
-                _animTimer.Stop();
+                StopVSyncRendering();
             }
             return;
         }
 
-        bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
-        double? localMouseAxis = null;
+        double nowSec = _renderClock.Elapsed.TotalSeconds;
+        double dt = Math.Clamp(nowSec - _lastRenderSec, 0.001, 0.05);
+        _lastRenderSec = nowSec;
 
-        if (_lastCursorPhysical.HasValue && _config.EnableMagnification)
+        bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+        double baseSize = _layoutMetrics.EffectiveIconSize;
+        double? rawMouseAxis = null;
+
+        if (_config.EnableMagnification && !_isDraggingInternal && !_edgeMonitor.IsPaused)
         {
             try
             {
-                Point localPt = ItemsPanel.PointFromScreen(new Point(_lastCursorPhysical.Value.X, _lastCursorPhysical.Value.Y));
-                double margin = 28;
-                bool insidePanel = localPt.X >= -margin && localPt.X <= ItemsPanel.ActualWidth + margin &&
-                                   localPt.Y >= -margin && localPt.Y <= ItemsPanel.ActualHeight + margin;
-                if (insidePanel)
+                Drawing.Point cursorPhys = ScreenEdgeMonitor.GetCursorPhysicalPosition();
+                Point localPt = ItemsPanel.PointFromScreen(new Point(cursorPhys.X, cursorPhys.Y));
+
+                // 背景バー＋現在の飛び出し拡大領域にカーソルが入っているか判定
+                double mainExtent = isHorizontal ? ItemsPanel.ActualWidth : ItemsPanel.ActualHeight;
+                double crossReach = Math.Max(_barThickness, baseSize * _currentMaxScale) + 20.0;
+                double mainPos = isHorizontal ? localPt.X : localPt.Y;
+                double crossPos = isHorizontal ? localPt.Y : localPt.X;
+
+                bool insideMain = mainPos >= -40.0 && mainPos <= mainExtent + 40.0;
+                bool insideCross = _config.Edge switch
                 {
-                    localMouseAxis = isHorizontal ? localPt.X : localPt.Y;
+                    DockEdge.Top or DockEdge.Left => crossPos >= -24.0 && crossPos <= crossReach,
+                    DockEdge.Bottom or DockEdge.Right => crossPos >= (baseSize - crossReach) && crossPos <= baseSize + 24.0,
+                    _ => false
+                };
+
+                if (insideMain && insideCross)
+                {
+                    rawMouseAxis = mainPos;
                 }
             }
             catch
@@ -473,44 +643,96 @@ public partial class DockWindow : Window
             }
         }
 
-        double[] centers = new double[_visuals.Count];
-        for (int i = 0; i < _visuals.Count; i++)
+        // カーソル座標自体にローパス平滑化をかけ、高速往復時の急激な飛びを吸収
+        if (rawMouseAxis.HasValue)
         {
-            Border b = _visuals[i].Container;
-            Point pos = b.TranslatePoint(new Point(b.ActualWidth / 2.0, b.ActualHeight / 2.0), ItemsPanel);
-            centers[i] = isHorizontal ? pos.X : pos.Y;
+            if (_smoothedMouseAxis.HasValue)
+            {
+                double cursorAlpha = 1.0 - Math.Exp(-22.0 * dt);
+                _smoothedMouseAxis += (rawMouseAxis.Value - _smoothedMouseAxis.Value) * cursorAlpha;
+            }
+            else
+            {
+                _smoothedMouseAxis = rawMouseAxis.Value;
+            }
+        }
+        else
+        {
+            _smoothedMouseAxis = null;
         }
 
+        // 未拡大時の静止中心座標(RestCenter)に対して目標サイズを計算（フィードバック発振ゼロ）
+        List<DockSlot> iconSlots = _slots.Where(s => s.IsIcon).ToList();
+        double[] restCenters = iconSlots.Select(s => s.RestCenter).ToArray();
         double[] targetSizes = MagnificationCalculator.CalculateSizes(
-            centers,
-            localMouseAxis,
-            _layoutMetrics.EffectiveIconSize,
+            restCenters,
+            _smoothedMouseAxis,
+            baseSize,
             _layoutMetrics.EffectiveMaxMagnification,
             _config.EnableMagnification);
 
-        bool anyChanged = false;
-        const double lerpFactor = 0.26;
-        for (int i = 0; i < _visuals.Count; i++)
+        // ゆったり滑らかな指数減衰で現在スケールを追従（高速往復でも中間フレームが綺麗に繋がる）
+        double scaleAlpha = 1.0 - Math.Exp(-10.5 * dt);
+        double maxScaleThisFrame = 1.0;
+
+        for (int i = 0; i < iconSlots.Count; i++)
         {
-            DockItemVisual v = _visuals[i];
-            double next = v.CurrentSize + (targetSizes[i] - v.CurrentSize) * lerpFactor;
-            if (Math.Abs(next - targetSizes[i]) < 0.25)
+            DockSlot s = iconSlots[i];
+            double targetScale = baseSize > 0 ? targetSizes[i] / baseSize : 1.0;
+            double nextScale = s.CurrentScale + (targetScale - s.CurrentScale) * scaleAlpha;
+            if (Math.Abs(nextScale - targetScale) < 0.002)
             {
-                next = targetSizes[i];
+                nextScale = targetScale;
             }
 
-            if (Math.Abs(next - v.CurrentSize) >= 0.1)
+            s.CurrentScale = nextScale;
+            if (nextScale > maxScaleThisFrame)
             {
-                v.CurrentSize = next;
-                v.Image.Width = next;
-                v.Image.Height = next;
-                anyChanged = true;
+                maxScaleThisFrame = nextScale;
+            }
+
+            s.ScaleTransform.ScaleX = nextScale;
+            s.ScaleTransform.ScaleY = nextScale;
+            Panel.SetZIndex(s.Element, (int)(nextScale * 100));
+        }
+
+        _currentMaxScale = maxScaleThisFrame;
+
+        // 全スロット（セパレータ含む）のGPU押し出しオフセットを算出し、TranslateTransform のみ更新
+        double[] baseLengths = _slots.Select(s => s.BaseSlotLength).ToArray();
+        double[] scales = _slots.Select(s => s.IsIcon ? s.CurrentScale : 1.0).ToArray();
+        MagnificationLayoutResult layout = MagnificationCalculator.CalculateOffsets(baseLengths, scales, baseSize);
+
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            if (isHorizontal)
+            {
+                _slots[i].OffsetTransform.X = layout.Offsets[i];
+                _slots[i].OffsetTransform.Y = 0.0;
+            }
+            else
+            {
+                _slots[i].OffsetTransform.X = 0.0;
+                _slots[i].OffsetTransform.Y = layout.Offsets[i];
             }
         }
 
-        // 同期UpdateLayout()は毎フレームのレイアウト再入・フリーズ原因になるため呼ばない。
-        // サイズ変化後の位置補正は WPF の SizeChanged イベントで自然に実行される。
-        _ = anyChanged;
+        // 背景バーは交差軸（高さ/幅）を完全固定したまま、主軸方向だけGPU ScaleTransformで滑らかに追従
+        if (!_layoutMetrics.NeedsScroll && _restBarLength > 0)
+        {
+            double targetBarLen = Math.Min(_layoutMetrics.MaxContainerExtent, layout.ExpandedTotalLength + 24.0);
+            double barRatio = Math.Max(1.0, targetBarLen / _restBarLength);
+            if (isHorizontal)
+            {
+                DockBarScale.ScaleX = barRatio;
+                DockBarScale.ScaleY = 1.0;
+            }
+            else
+            {
+                DockBarScale.ScaleX = 1.0;
+                DockBarScale.ScaleY = barRatio;
+            }
+        }
     }
 
     private void AnimateSlide(bool show)
@@ -551,7 +773,7 @@ public partial class DockWindow : Window
                     _isAnimatingOut = false;
                     Visibility = Visibility.Hidden;
                     ResetIconSizesImmediate();
-                    _animTimer.Stop();
+                    StopVSyncRendering();
                 }
             };
         }
@@ -565,12 +787,18 @@ public partial class DockWindow : Window
 
     private void ResetIconSizesImmediate()
     {
-        double baseSize = _layoutMetrics.EffectiveIconSize;
-        foreach (DockItemVisual v in _visuals)
+        _currentMaxScale = 1.0;
+        _smoothedMouseAxis = null;
+        DockBarScale.ScaleX = 1.0;
+        DockBarScale.ScaleY = 1.0;
+
+        foreach (DockSlot s in _slots)
         {
-            v.CurrentSize = baseSize;
-            v.Image.Width = baseSize;
-            v.Image.Height = baseSize;
+            s.CurrentScale = 1.0;
+            s.ScaleTransform.ScaleX = 1.0;
+            s.ScaleTransform.ScaleY = 1.0;
+            s.OffsetTransform.X = 0.0;
+            s.OffsetTransform.Y = 0.0;
         }
     }
 
@@ -685,11 +913,49 @@ public partial class DockWindow : Window
         double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
         double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
 
-        return new Drawing.Rectangle(
-            (int)Math.Round(Left * scaleX),
-            (int)Math.Round(Top * scaleY),
-            (int)Math.Round(ActualWidth * scaleX),
-            (int)Math.Round(ActualHeight * scaleY));
+        // 透明キャンバス全体ではなく、実際の背景バー＋現在の拡大アイコン飛び出し領域だけを判定対象にする
+        try
+        {
+            Point barTopLeft = DockBorder.PointToScreen(new Point(0, 0));
+            double barW = DockBorder.ActualWidth * DockBarScale.ScaleX * scaleX;
+            double barH = DockBorder.ActualHeight * DockBarScale.ScaleY * scaleY;
+            double extraCross = Math.Max(0.0, (_layoutMetrics.EffectiveIconSize * _currentMaxScale) - _barThickness + 16.0);
+
+            int x = (int)Math.Round(barTopLeft.X - ((DockBarScale.ScaleX - 1.0) * DockBorder.ActualWidth * scaleX * 0.5));
+            int y = (int)Math.Round(barTopLeft.Y - ((DockBarScale.ScaleY - 1.0) * DockBorder.ActualHeight * scaleY * 0.5));
+            int w = (int)Math.Round(barW);
+            int h = (int)Math.Round(barH);
+
+            switch (_config.Edge)
+            {
+                case DockEdge.Top:
+                    h += (int)Math.Round(extraCross * scaleY);
+                    break;
+                case DockEdge.Bottom:
+                    int dy = (int)Math.Round(extraCross * scaleY);
+                    y -= dy;
+                    h += dy;
+                    break;
+                case DockEdge.Left:
+                    w += (int)Math.Round(extraCross * scaleX);
+                    break;
+                case DockEdge.Right:
+                    int dx = (int)Math.Round(extraCross * scaleX);
+                    x -= dx;
+                    w += dx;
+                    break;
+            }
+
+            return new Drawing.Rectangle(x, y, Math.Max(1, w), Math.Max(1, h));
+        }
+        catch
+        {
+            return new Drawing.Rectangle(
+                (int)Math.Round(Left * scaleX),
+                (int)Math.Round(Top * scaleY),
+                (int)Math.Round(ActualWidth * scaleX),
+                (int)Math.Round(ActualHeight * scaleY));
+        }
     }
 
     // --- クリック起動 & バウンスアニメーション ---
@@ -776,7 +1042,8 @@ public partial class DockWindow : Window
 
     private void PlayBounceAnimation(Border target)
     {
-        if (target.RenderTransform is not TranslateTransform tt)
+        DockSlot? slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Element, target));
+        if (slot is null)
         {
             return;
         }
@@ -784,11 +1051,11 @@ public partial class DockWindow : Window
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         double delta = _config.Edge switch
         {
-            DockEdge.Top => 10,
-            DockEdge.Bottom => -10,
-            DockEdge.Left => 10,
-            DockEdge.Right => -10,
-            _ => -10
+            DockEdge.Top => 12,
+            DockEdge.Bottom => -12,
+            DockEdge.Left => 12,
+            DockEdge.Right => -12,
+            _ => -12
         };
 
         var anim = new DoubleAnimation
@@ -800,7 +1067,7 @@ public partial class DockWindow : Window
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
 
-        tt.BeginAnimation(isHorizontal ? TranslateTransform.YProperty : TranslateTransform.XProperty, anim);
+        slot.BounceTransform.BeginAnimation(isHorizontal ? TranslateTransform.YProperty : TranslateTransform.XProperty, anim);
     }
 
     // --- ドラッグ＆ドロップ（外部登録 & 内部並び替え） ---
@@ -1107,10 +1374,10 @@ public partial class DockWindow : Window
             var openGrp = new MenuItem { Header = "グループを開く" };
             openGrp.Click += (_, _) =>
             {
-                DockItemVisual? v = _visuals.FirstOrDefault(x => x.Item.Id == item.Id);
+                DockSlot? v = _slots.FirstOrDefault(x => x.Item?.Id == item.Id);
                 if (v is not null)
                 {
-                    OpenGroupPopup(item, v.Container);
+                    OpenGroupPopup(item, v.Element);
                 }
             };
             menu.Items.Add(openGrp);
@@ -1608,19 +1875,34 @@ public partial class DockWindow : Window
         RebuildItems();
     }
 
-    private sealed class DockItemVisual
+    private sealed class DockSlot
     {
-        public DockItem Item { get; }
-        public Border Container { get; }
-        public Image Image { get; }
-        public double CurrentSize { get; set; }
+        public DockItem? Item { get; }
+        public FrameworkElement Element { get; }
+        public bool IsIcon { get; }
+        public double BaseSlotLength { get; }
+        public double RestCenter { get; set; }
+        public double CurrentScale { get; set; } = 1.0;
+        public ScaleTransform ScaleTransform { get; }
+        public TranslateTransform OffsetTransform { get; }
+        public TranslateTransform BounceTransform { get; }
 
-        public DockItemVisual(DockItem item, Border container, Image image, double baseSize)
+        public DockSlot(
+            DockItem? item,
+            FrameworkElement element,
+            bool isIcon,
+            double baseSlotLength,
+            ScaleTransform scaleTransform,
+            TranslateTransform offsetTransform,
+            TranslateTransform bounceTransform)
         {
             Item = item;
-            Container = container;
-            Image = image;
-            CurrentSize = baseSize;
+            Element = element;
+            IsIcon = isIcon;
+            BaseSlotLength = baseSlotLength;
+            ScaleTransform = scaleTransform;
+            OffsetTransform = offsetTransform;
+            BounceTransform = bounceTransform;
         }
     }
 
