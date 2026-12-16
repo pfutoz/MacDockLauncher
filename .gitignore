@@ -12,3 +12,6 @@ publish/dock_config.json
 installer/dock_config.json
 dock_config.json
 
+# Internal spec docs (keep local only, do not push to GitHub)
+仕様書/
+
