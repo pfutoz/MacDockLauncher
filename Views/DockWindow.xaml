@@ -13,13 +13,17 @@
         DragOver="Window_DragOver"
         Drop="Window_Drop">
 
-    <!-- 透明キャンバス: Background=null のためアイコン・背景バー以外の透明余白は背後のアプリへクリック透過する -->
-    <Grid x:Name="RootGrid" Margin="18" ClipToBounds="False">
+    <!-- 透明キャンバス: Background=null のため背景バー・アイコン以外の領域は完全透明で背後のアプリへ透過＆重なり描画される -->
+    <Grid x:Name="RootGrid"
+          Margin="18"
+          ClipToBounds="False"
+          Background="{x:Null}"
+          PreviewMouseWheel="RootGrid_PreviewMouseWheel">
         <Grid.RenderTransform>
             <TranslateTransform x:Name="SlideTransform" X="0" Y="0"/>
         </Grid.RenderTransform>
 
-        <!-- 層1: すりガラス背景ピル（高さ/幅は初期アイコンサイズで固定し、拡大しても伸びない。BitmapCacheでシャドウ再計算ゼロ） -->
+        <!-- 層1: 固定高さ（左右配置時は固定幅）のすりガラス背景ピル。BitmapCacheでシャドウ再計算ゼロ -->
         <Border x:Name="DockBorder"
                 CornerRadius="20"
                 BorderThickness="1"
@@ -37,19 +41,16 @@
             </Border.Effect>
         </Border>
 
-        <!-- 層2: アイコン前景層（背景バーから飛び出して拡大可能。超大量登録時のみホイールスクロール有効化） -->
-        <ScrollViewer x:Name="DockScrollViewer"
-                      HorizontalScrollBarVisibility="Disabled"
-                      VerticalScrollBarVisibility="Disabled"
-                      CanContentScroll="False"
-                      ClipToBounds="False"
-                      Background="{x:Null}"
-                      PreviewMouseWheel="DockScrollViewer_PreviewMouseWheel">
-            <StackPanel x:Name="ItemsPanel"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Center"
-                        ClipToBounds="False"/>
-        </ScrollViewer>
+        <!-- 層2: クリップなしのアイコン前景層（ScrollViewerの強制クリップを排除し、拡大アイコンがバー外へ完全に飛び出す） -->
+        <StackPanel x:Name="ItemsPanel"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Center"
+                    ClipToBounds="False"
+                    Background="{x:Null}">
+            <StackPanel.RenderTransform>
+                <TranslateTransform x:Name="ScrollOffsetTransform" X="0" Y="0"/>
+            </StackPanel.RenderTransform>
+        </StackPanel>
     </Grid>
 </Window>

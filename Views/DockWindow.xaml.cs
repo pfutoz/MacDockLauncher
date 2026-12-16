@@ -46,6 +46,7 @@ public partial class DockWindow : Window
     private DockConfig _config;
     private DockLayoutMetrics _layoutMetrics = new(48.0, 1.65, 1600.0, false);
     private double _restBarLength = 200.0;
+    private double _restItemsLength = 200.0;
     private double _barThickness = 72.0;
     private double _currentMaxScale = 1.0;
     private double? _smoothedMouseAxis;
@@ -311,52 +312,36 @@ public partial class DockWindow : Window
             case DockEdge.Top:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Center;
                 DockBorder.VerticalAlignment = VerticalAlignment.Top;
-                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Center;
-                DockScrollViewer.VerticalAlignment = VerticalAlignment.Top;
-                DockScrollViewer.Margin = new Thickness(0, iconInsetFromEdge, 0, 0);
+                ItemsPanel.HorizontalAlignment = HorizontalAlignment.Center;
+                ItemsPanel.VerticalAlignment = VerticalAlignment.Top;
+                ItemsPanel.Margin = new Thickness(0, iconInsetFromEdge, 0, 0);
                 break;
             case DockEdge.Bottom:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Center;
                 DockBorder.VerticalAlignment = VerticalAlignment.Bottom;
-                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Center;
-                DockScrollViewer.VerticalAlignment = VerticalAlignment.Bottom;
-                DockScrollViewer.Margin = new Thickness(0, 0, 0, iconInsetFromEdge);
+                ItemsPanel.HorizontalAlignment = HorizontalAlignment.Center;
+                ItemsPanel.VerticalAlignment = VerticalAlignment.Bottom;
+                ItemsPanel.Margin = new Thickness(0, 0, 0, iconInsetFromEdge);
                 break;
             case DockEdge.Left:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Left;
                 DockBorder.VerticalAlignment = VerticalAlignment.Center;
-                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Left;
-                DockScrollViewer.VerticalAlignment = VerticalAlignment.Center;
-                DockScrollViewer.Margin = new Thickness(iconInsetFromEdge, 0, 0, 0);
+                ItemsPanel.HorizontalAlignment = HorizontalAlignment.Left;
+                ItemsPanel.VerticalAlignment = VerticalAlignment.Center;
+                ItemsPanel.Margin = new Thickness(iconInsetFromEdge, 0, 0, 0);
                 break;
             case DockEdge.Right:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Right;
                 DockBorder.VerticalAlignment = VerticalAlignment.Center;
-                DockScrollViewer.HorizontalAlignment = HorizontalAlignment.Right;
-                DockScrollViewer.VerticalAlignment = VerticalAlignment.Center;
-                DockScrollViewer.Margin = new Thickness(0, 0, iconInsetFromEdge, 0);
+                ItemsPanel.HorizontalAlignment = HorizontalAlignment.Right;
+                ItemsPanel.VerticalAlignment = VerticalAlignment.Center;
+                ItemsPanel.Margin = new Thickness(0, 0, iconInsetFromEdge, 0);
                 break;
         }
 
-        // 通常時は ScrollViewer のクリップを完全無効化してオーバーハング拡大を許可。
-        // 超大量登録時（NeedsScroll == true）のみホイールスクロールを有効化する。
-        if (_layoutMetrics.NeedsScroll)
-        {
-            DockScrollViewer.HorizontalScrollBarVisibility = isHorizontal ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
-            DockScrollViewer.VerticalScrollBarVisibility = isHorizontal ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
-            DockScrollViewer.ClipToBounds = true;
-            double maxExtent = Math.Max(200.0, _layoutMetrics.MaxContainerExtent - 40.0);
-            DockScrollViewer.MaxWidth = isHorizontal ? maxExtent : double.PositiveInfinity;
-            DockScrollViewer.MaxHeight = isHorizontal ? double.PositiveInfinity : maxExtent;
-        }
-        else
-        {
-            DockScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            DockScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            DockScrollViewer.ClipToBounds = false;
-            DockScrollViewer.MaxWidth = double.PositiveInfinity;
-            DockScrollViewer.MaxHeight = double.PositiveInfinity;
-        }
+        ScrollOffsetTransform.X = 0;
+        ScrollOffsetTransform.Y = 0;
+        _ = isHorizontal;
     }
 
     /// <summary>
@@ -365,9 +350,10 @@ public partial class DockWindow : Window
     /// </summary>
     private void ConfigureFixedCanvasWindow(bool isHorizontal, double restItemsLength)
     {
+        _restItemsLength = restItemsLength;
         double baseSize = _layoutMetrics.EffectiveIconSize;
         double maxMag = _config.EnableMagnification ? _layoutMetrics.EffectiveMaxMagnification : 1.0;
-        double maxIconSize = baseSize * maxMag;
+        double maxIconSize = (baseSize + 8.0) * maxMag;
 
         // 背景バーの静止サイズ（交差軸は常に _barThickness で完全固定）
         const double barSidePadding = 24.0;
@@ -388,16 +374,17 @@ public partial class DockWindow : Window
             DockBorder.Height = _restBarLength;
         }
 
-        // 拡大時に横（縦）方向へ広がる最大余裕幅を事前確保した固定ウィンドウサイズ
+        // 拡大時にアイコンがバーの外側へ完全に飛び出せる十分な固定透明キャンバスを確保
         Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
         double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
         double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
         double screenMain = isHorizontal ? screen.Bounds.Width / scaleX : screen.Bounds.Height / scaleY;
 
-        double expandMargin = _config.EnableMagnification ? Math.Max(80.0, (maxMag - 1.0) * baseSize * 3.2) : 40.0;
+        double expandMargin = _config.EnableMagnification ? Math.Max(96.0, (maxMag - 1.0) * baseSize * 3.4) : 40.0;
         double fixedMain = Math.Min(screenMain, _restBarLength + expandMargin + 36.0);
-        double fixedCross = Math.Ceiling(Math.Max(_barThickness, maxIconSize + 16.0) + 48.0);
+        // RootGrid Margin(18*2=36) + iconInset(8) + 最大拡大アイコン + 余裕(24)
+        double fixedCross = Math.Ceiling(Math.Max(_barThickness, maxIconSize + 32.0) + 44.0);
 
         if (isHorizontal)
         {
@@ -829,27 +816,10 @@ public partial class DockWindow : Window
     }
 
     /// <summary>
-    /// アイコンが画面端をはみ出さないよう ScrollViewer の最大幅・最大高さを画面の92%に制限します。
-    /// </summary>
-    private void ApplyScrollViewportConstraints(bool isHorizontal)
-    {
-        double maxExtent = Math.Max(200.0, _layoutMetrics.MaxContainerExtent - 40.0);
-        if (isHorizontal)
-        {
-            DockScrollViewer.MaxWidth = maxExtent;
-            DockScrollViewer.MaxHeight = double.PositiveInfinity;
-        }
-        else
-        {
-            DockScrollViewer.MaxWidth = double.PositiveInfinity;
-            DockScrollViewer.MaxHeight = maxExtent;
-        }
-    }
-
-    /// <summary>
     /// アイコンが大量登録されてスクロールが必要な場合、マウスホイールで横（または縦）へ滑らかにスクロールします。
+    /// ScrollViewerを使わず TranslateTransform で移動するため、拡大アイコンのクリッピングが一切発生しません。
     /// </summary>
-    private void DockScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    private void RootGrid_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (!_layoutMetrics.NeedsScroll)
         {
@@ -857,14 +827,15 @@ public partial class DockWindow : Window
         }
 
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
-        double step = -e.Delta * 0.65;
+        double maxScroll = Math.Max(0.0, (_restItemsLength - (_layoutMetrics.MaxContainerExtent - 40.0)) * 0.5);
+        double step = e.Delta * 0.65;
         if (isHorizontal)
         {
-            DockScrollViewer.ScrollToHorizontalOffset(DockScrollViewer.HorizontalOffset + step);
+            ScrollOffsetTransform.X = Math.Clamp(ScrollOffsetTransform.X + step, -maxScroll, maxScroll);
         }
         else
         {
-            DockScrollViewer.ScrollToVerticalOffset(DockScrollViewer.VerticalOffset + step);
+            ScrollOffsetTransform.Y = Math.Clamp(ScrollOffsetTransform.Y + step, -maxScroll, maxScroll);
         }
         e.Handled = true;
     }
