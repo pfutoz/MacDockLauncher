@@ -213,7 +213,7 @@
             <!-- 隠し機能トリガー: バージョン表記を5回連続クリック（または Ctrl+Shift+O）で院内ツール自動登録 -->
             <TextBlock x:Name="VersionLabel"
                        DockPanel.Dock="Left"
-                       Text="MacDockLauncher v1.3.1"
+                       Text="MacDockLauncher v1.4.0"
                        VerticalAlignment="Center"
                        Foreground="#94A3B8"
                        FontSize="11.5"

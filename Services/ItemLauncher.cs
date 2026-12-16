@@ -1,21 +1,31 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using MacDockLauncher.Models;
 
 namespace MacDockLauncher.Services;
 
 /// <summary>
 /// Dockに登録されたアプリ・ショートカット・ClickOnce・フォルダ・URLを起動したり、
-/// 起動履歴をメモしたり、エクスプローラーで場所を開いたりする実行係やで。
+/// 起動完了を監視してバウンスアニメーションを止めたり、エクスプローラーで場所を開いたりする実行係やで。
 /// </summary>
 public static class ItemLauncher
 {
     public static void Launch(DockItem item, bool forceAdmin = false)
     {
+        _ = LaunchWithProcess(item, forceAdmin);
+    }
+
+    /// <summary>
+    /// アイテムを起動して、起動できた Process（シェル経由で取れんときは null）を返すで。
+    /// </summary>
+    public static Process? LaunchWithProcess(DockItem item, bool forceAdmin = false)
+    {
         if (item.Type == DockItemType.Separator || string.IsNullOrWhiteSpace(item.TargetPath))
         {
-            return;
+            return null;
         }
 
         var psi = new ProcessStartInfo
@@ -39,12 +49,90 @@ public static class ItemLauncher
             psi.Verb = "runas";
         }
 
-        Process.Start(psi);
+        Process? process = Process.Start(psi);
         RecentHistoryService.RecordLaunch(item);
+        return process;
     }
 
     /// <summary>
-    /// 指定したパスをエクスプローラーで開きます。ファイルの場合は選択状態で親フォルダを開きます。
+    /// 起動したアプリのウィンドウが画面に出てくるまで裏でそっと見守るで。
+    /// どんな爆速アプリでも最低2回くらいはぴょこんぴょこん跳ねて、最大8秒で必ず着地する安心設計や！
+    /// </summary>
+    public static async Task WaitUntilLaunchedReadyAsync(
+        Process? process,
+        IntPtr previousForegroundHwnd,
+        int minBounceMs = 1150,
+        int maxBounceMs = 8000)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            while (sw.ElapsedMilliseconds < maxBounceMs)
+            {
+                bool ready = false;
+
+                if (process is not null)
+                {
+                    try
+                    {
+                        process.Refresh();
+                        if (process.HasExited)
+                        {
+                            // .lnk や既存ブラウザへのタブ追加など、すぐ終了するランチャー系は前面変化を待つで
+                            if (GetForegroundWindow() != previousForegroundHwnd && GetForegroundWindow() != IntPtr.Zero)
+                            {
+                                ready = true;
+                            }
+                            else if (sw.ElapsedMilliseconds >= minBounceMs + 400)
+                            {
+                                ready = true;
+                            }
+                        }
+                        else if (process.MainWindowHandle != IntPtr.Zero)
+                        {
+                            ready = true;
+                        }
+                    }
+                    catch
+                    {
+                        ready = sw.ElapsedMilliseconds >= minBounceMs;
+                    }
+                }
+                else
+                {
+                    // URL や特殊シェルなど Process が null の場合は前面ウィンドウ変化で起動完了とみなすで
+                    IntPtr currentFg = GetForegroundWindow();
+                    if (currentFg != IntPtr.Zero && currentFg != previousForegroundHwnd)
+                    {
+                        ready = true;
+                    }
+                    else if (sw.ElapsedMilliseconds >= minBounceMs + 600)
+                    {
+                        ready = true;
+                    }
+                }
+
+                if (ready && sw.ElapsedMilliseconds >= minBounceMs)
+                {
+                    break;
+                }
+
+                await Task.Delay(80).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            process?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 今の前面ウィンドウハンドルを取るヘルパーやで（起動前後の比較用）。
+    /// </summary>
+    public static IntPtr CaptureCurrentForegroundWindow() => GetForegroundWindow();
+
+    /// <summary>
+    /// 指定したパスをエクスプローラーで開くで。ファイルの場合は選択状態にして親フォルダを開いたるわ！
     /// </summary>
     public static void OpenInExplorer(string targetPath)
     {
@@ -72,5 +160,7 @@ public static class ItemLauncher
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{parent}\"") { UseShellExecute = true });
         }
     }
-}
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+}

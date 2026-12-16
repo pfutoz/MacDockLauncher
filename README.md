@@ -5,7 +5,7 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64bit)-0284c7)
 ![Framework](https://img.shields.io/badge/.NET-10.0%20WPF%20(Self--Contained)-1e3a8a)
-![Version](https://img.shields.io/badge/Version-1.3.1-15803d)
+![Version](https://img.shields.io/badge/Version-1.4.0-15803d)
 
 <p align="center">
   <img src="docs/hero_preview.jpg" alt="MacDockLauncher Preview" width="100%">

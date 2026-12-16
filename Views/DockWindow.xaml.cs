@@ -1082,13 +1082,32 @@ public partial class DockWindow : Window
                 return;
             }
 
-            PlayBounceAnimation(border);
+            DockSlot? slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Element, border));
+            IntPtr prevFg = ItemLauncher.CaptureCurrentForegroundWindow();
+            if (slot is not null)
+            {
+                StartLaunchBounce(slot);
+            }
+
             try
             {
-                ItemLauncher.Launch(item);
+                Process? proc = ItemLauncher.LaunchWithProcess(item);
+                if (slot is not null)
+                {
+                    // アプリのウィンドウが開くまで裏で見守り、開いたらスッと着地して止めるで！
+                    _ = System.Threading.Tasks.Task.Run(async () =>
+                    {
+                        await ItemLauncher.WaitUntilLaunchedReadyAsync(proc, prevFg).ConfigureAwait(false);
+                        _ = Dispatcher.BeginInvoke(() => StopLaunchBounce(slot));
+                    });
+                }
             }
             catch (Exception ex)
             {
+                if (slot is not null)
+                {
+                    StopLaunchBounce(slot);
+                }
                 MessageBox.Show(
                     $"「{item.Title}」の起動に失敗しました。\n{ex.Message}",
                     "起動エラー",
@@ -1098,34 +1117,68 @@ public partial class DockWindow : Window
         }
     }
 
-    private void PlayBounceAnimation(Border target)
+    /// <summary>
+    /// 昔のMac OS Xみたいに、アプリが起動するまでアイコンが「ぴょこん、ぴょこん」と
+    /// リズミカルに跳ね続ける連続バウンスアニメーションを開始するで！
+    /// </summary>
+    private void StartLaunchBounce(DockSlot slot)
     {
-        DockSlot? slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Element, target));
-        if (slot is null)
-        {
-            return;
-        }
-
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         double delta = _config.Edge switch
         {
-            DockEdge.Top => 12,
-            DockEdge.Bottom => -12,
-            DockEdge.Left => 12,
-            DockEdge.Right => -12,
-            _ => -12
+            DockEdge.Top => 22.0,
+            DockEdge.Bottom => -22.0,
+            DockEdge.Left => 22.0,
+            DockEdge.Right => -22.0,
+            _ => -22.0
         };
 
-        var anim = new DoubleAnimation
+        var keyframes = new DoubleAnimationUsingKeyFrames
         {
-            From = 0,
-            To = delta,
-            Duration = TimeSpan.FromMilliseconds(110),
-            AutoReverse = true,
+            Duration = TimeSpan.FromMilliseconds(580),
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+
+        // 0ms -> 210ms: 勢いよくピョンッと飛び上がる
+        keyframes.KeyFrames.Add(new EasingDoubleKeyFrame(
+            delta,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(210)),
+            new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+
+        // 210ms -> 420ms: 重力でストンッと落ちてくる
+        keyframes.KeyFrames.Add(new EasingDoubleKeyFrame(
+            0.0,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(420)),
+            new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+
+        // 420ms -> 580ms: 次のジャンプまで一瞬タメる（これがMacっぽさの秘訣やで！）
+        keyframes.KeyFrames.Add(new LinearDoubleKeyFrame(
+            0.0,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(580))));
+
+        DependencyProperty prop = isHorizontal ? TranslateTransform.YProperty : TranslateTransform.XProperty;
+        slot.BounceTransform.BeginAnimation(TranslateTransform.XProperty, null);
+        slot.BounceTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        slot.BounceTransform.BeginAnimation(prop, keyframes);
+    }
+
+    /// <summary>
+    /// アプリ起動完了時に、バウンス中のアイコンを現在位置からスッと滑らかに着地させて止めるで。
+    /// </summary>
+    private void StopLaunchBounce(DockSlot slot)
+    {
+        bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+        DependencyProperty prop = isHorizontal ? TranslateTransform.YProperty : TranslateTransform.XProperty;
+        double currentVal = isHorizontal ? slot.BounceTransform.Y : slot.BounceTransform.X;
+
+        var settle = new DoubleAnimation
+        {
+            From = currentVal,
+            To = 0.0,
+            Duration = TimeSpan.FromMilliseconds(160),
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
-
-        slot.BounceTransform.BeginAnimation(isHorizontal ? TranslateTransform.YProperty : TranslateTransform.XProperty, anim);
+        slot.BounceTransform.BeginAnimation(prop, settle);
     }
 
     // --- ドラッグ＆ドロップ（外部登録 & 内部並び替え） ---
