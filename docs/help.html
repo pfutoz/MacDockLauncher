@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MacDockLauncher v1.5.1 ヘルプガイド</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-grad-1: rgba(56, 189, 248, 0.14);
+      --bg-grad-2: rgba(99, 102, 241, 0.14);
+      --surface: rgba(22, 32, 50, 0.76);
+      --surface-solid: #162032;
+      --surface-hover: rgba(30, 41, 59, 0.9);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-strong: #0284c7;
+      --gold: #facc15;
+      --green: #4ade80;
+      --danger: #f87171;
+      --kbd-bg: rgba(15, 23, 42, 0.9);
+      --shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    body.light {
+      --bg: #f1f5f9;
+      --bg-grad-1: rgba(56, 189, 248, 0.18);
+      --bg-grad-2: rgba(99, 102, 241, 0.12);
+      --surface: rgba(255, 255, 255, 0.86);
+      --surface-solid: #ffffff;
+      --surface-hover: #f8fafc;
+      --border: rgba(148, 163, 184, 0.35);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --accent-strong: #0369a1;
+      --gold: #ca8a04;
+      --green: #16a34a;
+      --danger: #dc2626;
+      --kbd-bg: #e2e8f0;
+      --shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 12% 8%, var(--bg-grad-1), transparent 36%),
+        radial-gradient(circle at 88% 18%, var(--bg-grad-2), transparent 38%);
+      background-attachment: fixed;
+      color: var(--text);
+      line-height: 1.72;
+    }
+
+    .layout {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: grid;
+      grid-template-columns: 250px minmax(0, 1fr);
+      gap: 24px;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 22px;
+      align-self: start;
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 6px 14px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
+    .version-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-list a {
+      display: block;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: 10px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-list a:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .theme-btn {
+      margin-top: 14px;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-hover);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .theme-btn:hover {
+      border-color: var(--accent);
+    }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .hero {
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 28px 30px;
+      box-shadow: var(--shadow);
+    }
+
+    .hero-badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 3px 11px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.01em;
+    }
+
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    .section-card {
+      background: var(--surface);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px 26px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 20px;
+    }
+
+    .section-card h2 {
+      margin: 0 0 14px;
+      font-size: 19px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-card h3 {
+      margin: 18px 0 8px;
+      font-size: 15px;
+      color: var(--accent);
+    }
+
+    .section-card p {
+      margin: 0 0 10px;
+      font-size: 14px;
+    }
+
+    .section-card ul,
+    .section-card ol {
+      margin: 0 0 12px;
+      padding-left: 20px;
+      font-size: 14px;
+    }
+
+    .section-card li {
+      margin-bottom: 6px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .mini-card {
+      background: var(--surface-hover);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .mini-card-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      border-radius: 0 12px 12px 0;
+      padding: 12px 15px;
+      margin: 12px 0;
+      font-size: 13.5px;
+    }
+
+    .callout.gold {
+      border-left-color: var(--gold);
+      background: rgba(250, 204, 21, 0.1);
+    }
+
+    .callout.green {
+      border-left-color: var(--green);
+      background: rgba(74, 222, 128, 0.1);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 700;
+      width: 34%;
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 2px 7px;
+      font-size: 12px;
+      font-family: Consolas, monospace;
+      font-weight: 700;
+      color: var(--text);
+      background: var(--kbd-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    }
+
+    .tag-new {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(250, 204, 21, 0.18);
+      color: var(--gold);
+      border: 1px solid rgba(250, 204, 21, 0.4);
+      vertical-align: middle;
+    }
+
+    .tag-cyan {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .tag-gold {
+      color: var(--gold);
+      font-weight: 700;
+    }
+
+    .blink-demo {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--gold);
+      padding: 2px 8px;
+      border-radius: 8px;
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      animation: pulse-demo 1.6s ease-in-out infinite;
+    }
+
+    @keyframes pulse-demo {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding-top: 8px;
+    }
+
+    @media (max-width: 860px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        position: static;
+      }
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-title">MacDockLauncher</span>
+        <span class="version-pill">v1.5.1</span>
+      </div>
+      <ul class="nav-list">
+        <li><a href="#overview">はじめに</a></li>
+        <li><a href="#basics">基本操作・呼び出し</a></li>
+        <li><a href="#hoverfan">HoverFan（ホバー展開）</a></li>
+        <li><a href="#register">アプリ・URLの登録</a></li>
+        <li><a href="#organize">整理・グループ化・削除</a></li>
+        <li><a href="#utilities">ごみ箱・ファイル履歴</a></li>
+        <li><a href="#settings">設定・リアルタイムプレビュー</a></li>
+        <li><a href="#update">バージョン表示・更新通知</a></li>
+        <li><a href="#faq">よくある質問</a></li>
+      </ul>
+      <button class="theme-btn" id="themeToggle" type="button">☀️ ライト表示に切替</button>
+    </aside>
+
+    <main>
+      <section class="hero" id="overview">
+        <span class="hero-badge">MacDockLauncher 公式ローカルヘルプ</span>
+        <h1>MacDockLauncher v1.5.1 使い方ガイド</h1>
+        <p>
+          Windows 10 / 11 の画面端から滑らかに現れる、macOS 風フローティング Dock ランチャーの操作マニュアルです。
+          アプリ・フォルダ・Web サイトをすっきりまとめ、ホバー操作だけで素早く起動できます。
+        </p>
+      </section>
+
+      <section class="section-card" id="basics">
+        <h2>🎯 基本操作と Dock の呼び出し方</h2>
+        <table>
+          <tr>
+            <th>Dock を呼び出す</th>
+            <td>画面の配置辺（初期値：上端中央）へマウスを当てる、または <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> でどこからでも瞬間召喚・収納できます。</td>
+          </tr>
+          <tr>
+            <th>フリック即出現（0ms）</th>
+            <td>画面端へ勢いよくマウスを振り上げると、待機時間 0ms ですぐに Dock が飛び出します。</td>
+          </tr>
+          <tr>
+            <th>誤爆ガード</th>
+            <td>画面の左右の角（各 18%）やウィンドウ移動・Windows スナップ中は出現を抑止し、作業の邪魔をしません。</td>
+          </tr>
+          <tr>
+            <th>デスクトップ自動表示</th>
+            <td>Windows 起動直後やデスクトップを表示している間は自動で待機表示され、アプリを前面に出すと収納されます。</td>
+          </tr>
+          <tr>
+            <th>大量アイコン時のスクロール</th>
+            <td>画面幅を超えるほど登録した場合、自動で縮小したうえでマウスホイールによる滑らかなスクロールに対応します。</td>
+          </tr>
+        </table>
+      </section>
+
+      <section class="section-card" id="hoverfan">
+        <h2>✨ HoverFan（ホバーファン） <span class="tag-new">NEW in v1.5</span></h2>
+        <p>
+          グループ化したアイコンや「最近使った項目（ファイル履歴）」を、<strong>クリックせずにカーソルを置くだけ</strong>で展開・即起動できる機能です。
+        </p>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <div class="mini-card-title">🪶 カーソルを置くだけ（HoverFan）</div>
+            <p>
+              グループアイコンまたはファイル履歴アイコンの上にカーソルを少し（約 0.28 秒）置いておくと、
+              <strong>Dock 内と同じ大きさのアイコンだけ</strong>が下方向（配置辺に応じた方向）へ滑らかなアニメーションで伸びてきます。
+              アイコンにカーソルを乗せると名前がツールチップ表示され、そのまま 1 クリックで起動できます。
+            </p>
+          </div>
+          <div class="mini-card">
+            <div class="mini-card-title">🖱️ クリックしたときの挙動はそのまま</div>
+            <p>
+              グループアイコンをクリックすると従来通りグリッドポップアップ（編集・並び替え・取り出し対応）が開き、
+              ファイル履歴をクリックすると 4 カテゴリ独立ウィンドウが開きます。
+            </p>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>多列自動展開に対応：</strong>
+          グループや履歴の件数が多くて 1 列に収まりきらない場合は、画面の高さに合わせて自動で <strong>2 列・3 列…</strong> と横へ折り返して一覧表示します。
+        </div>
+      </section>
+
+      <section class="section-card" id="register">
+        <h2>➕ アプリ・フォルダ・URL の登録方法</h2>
+
+        <h3>1. ブラウザから URL をドラッグ＆ドロップ（いちばん簡単）</h3>
+        <ol>
+          <li>Chrome / Edge / Brave / Firefox などで登録したいページを開きます。</li>
+          <li><strong>アドレスバー左端のアイコン</strong>（設定・鍵マーク）または<strong>ページ内のリンク／ブックマークバーの項目</strong>をドラッグします。</li>
+          <li>そのまま Dock 本体（またはグループアイコン上）へドロップします。確認ダイアログなしで即登録され、<strong>ページタイトルとファビコンが自動で取得</strong>されます。</li>
+        </ol>
+        <div class="callout green">
+          <strong>自動収納中でもそのままドロップ可能：</strong>
+          URL やファイルをドラッグしたまま画面端の中央付近で <strong>0.35 秒ほどホールド</strong>すると Dock が出現するため、そのままドロップできます（先に <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> で出しておいてもOKです）。
+        </div>
+
+        <h3>2. ファイル・フォルダ・ショートカットのドラッグ＆ドロップ</h3>
+        <p>
+          <code>.exe</code> / <code>.lnk</code> / <code>.bat</code> / <code>.url</code> / フォルダを Dock へ直接ドロップするだけで登録されます。
+        </p>
+
+        <h3>3. 設定画面の 3 つの専用タブから追加 <span class="tag-new">NEW in v1.5</span></h3>
+        <p>
+          Dock の余白を右クリック → <strong>「設定...」</strong>（またはタスクトレイをダブルクリック）を開くと、目的別に分かれた 3 つのタブからワンクリックで追加できます。
+        </p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <div class="mini-card-title">📌 タスクバー</div>
+            <p>Windows タスクバーにピン留め中のアプリだけを表示。「タスクバーを一括追加」で未登録アプリをまとめて取り込めます。</p>
+          </div>
+          <div class="mini-card">
+            <div class="mini-card-title">🚀 スタートアップ</div>
+            <p>Windows 起動時に自動起動するアプリ（スタートアップフォルダ＋レジストリ Run）だけを表示。一括追加にも対応。</p>
+          </div>
+          <div class="mini-card">
+            <div class="mini-card-title">📦 アプリ一覧</div>
+            <p>スタートメニューに登録されているアプリを検索して追加。ダブルクリックまたは「+ 追加」で即反映されます。</p>
+          </div>
+          <div class="mini-card">
+            <div class="mini-card-title">📁 追加先グループ指定</div>
+            <p>どのタブでも「追加先」プルダウンから Dock 本体または任意のグループを選んで登録できます。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-card" id="organize">
+        <h2>📁 並び替え・グループ化・ドラッグ削除（ポフッ）</h2>
+
+        <h3>並び替えとグループ化（色で見分けられます）</h3>
+        <ul>
+          <li><span class="tag-cyan">🔵 シアン色のライン（並び替え）</span>：アイコンの<strong>端（左右 28%）</strong>へドラッグすると挿入ラインが表示され、離すとその位置へ移動します。</li>
+          <li><span class="tag-gold">🟡 ゴールドの全周枠（グループ化）</span>：アイコンの<strong>中央（44%）</strong>へ重ねるとゴールド枠で包まれ、離すとグループを作成・投入できます。</li>
+          <li><strong>グループからの取り出し</strong>：グループをクリックして開いたポップアップ内のアイコンを、そのまま Dock 上へドラッグ＆ドロップすると取り出せます。</li>
+        </ul>
+
+        <h3>デスクトップへドラッグして「ポフッ」と登録削除 <span class="tag-new">NEW in v1.5</span></h3>
+        <ol>
+          <li>Dock 上の不要なアイコンをドラッグし、Dock から少し離れたデスクトップ側へ引っ張ります。</li>
+          <li>Dock 外周から一定距離（90 DIP）以上離れると、カーソル横に <strong>「💨 離すとDockから削除」</strong> ガイドが表示されます。</li>
+          <li>そこでマウスを離すと、クラシック Mac 風の<strong>ポフッと煙が弾けるアニメーション</strong>とともに Dock 登録から削除されます。</li>
+        </ol>
+        <div class="callout gold">
+          <strong>誤削除防止の安全設計：</strong>
+          アイコンの並び替え中に少しだけ外へはみ出た程度では削除されません。ガイドが出たあとでも Dock 側へ戻して離すか <kbd>Esc</kbd> を押せばキャンセルできます。また、削除されるのは Dock のショートカット登録のみで、<strong>PC 上のアプリやファイル本体は一切消えません</strong>。
+        </div>
+      </section>
+
+      <section class="section-card" id="utilities">
+        <h2>🗑️ Windows ごみ箱 ＆ 🕒 最近使った項目</h2>
+
+        <h3>Windows ごみ箱（ファイル履歴の左側に常設） <span class="tag-new">NEW in v1.5</span></h3>
+        <ul>
+          <li><strong>空／中身ありの自動切替</strong>：Windows 本体の状態に合わせて高解像度アイコンが自動で切り替わり、ツールチップに項目数と合計サイズが表示されます。</li>
+          <li><strong>左クリック</strong>：Windows のごみ箱を開きます。</li>
+          <li><strong>ファイル・フォルダをドロップ</strong>：エクスプローラー等からファイルをドロップすると Windows のごみ箱へ移動します（復元可能）。</li>
+          <li><strong>右クリックメニュー</strong>：「ごみ箱を開く」「ごみ箱を空にする...（Windows 標準確認付き）」「プロパティ」「Dock からごみ箱を非表示」が使えます。</li>
+        </ul>
+
+        <h3>最近使ったファイル・サーバー（ファイル履歴）</h3>
+        <ul>
+          <li><strong>カーソルを置く（HoverFan）</strong>：直近のファイル・共有サーバー・URL・アプリが縦に展開され、そのまま 1 クリックで開けます。</li>
+          <li><strong>左クリック</strong>：4 カテゴリ（ファイル・フォルダ／サーバー・共有／URL／アプリ）に分かれた検索可能な独立ウィンドウが開きます。どの項目もワンクリックで Dock へピン留めできます。</li>
+        </ul>
+      </section>
+
+      <section class="section-card" id="settings">
+        <h2>⚙️ 設定のリアルタイムプレビュー ＆ 配布</h2>
+        <ul>
+          <li><strong>リアルタイムプレビュー</strong>：設定画面を開いている間は Dock が表示されたままになり、配置位置（上／下／左／右・マルチモニタ）、テーマ（ダーク／ライト）、背景の不透明度、アイコンサイズ、最大拡大率（最大 4.5 倍）、アイテム追加・並替・削除がすべて<strong>即座に Dock へ反映</strong>されます。</li>
+          <li><strong>ホバー拡大もその場で確認</strong>：設定画面を開いたまま Dock にカーソルを乗せれば、拡大率の手触りをリアルタイムに試せます。</li>
+          <li><strong>キャンセルで完全に元に戻る</strong>：「キャンセル」ボタン、<kbd>Esc</kbd> キー、ウィンドウ右上の「×」で閉じた場合は保存されず、開く前の状態へ即座に戻ります。確定したいときだけ <strong>「適用して閉じる」</strong> を押してください。</li>
+          <li><strong>Windows 自動起動・JSON 配布</strong>：「システム・配布」タブから Windows 起動時の自動起動 ON/OFF や、設定ファイル（<code>dock_config.json</code>）のエクスポート／インポートができます。</li>
+        </ul>
+      </section>
+
+      <section class="section-card" id="update">
+        <h2>🔔 バージョン表示 ＆ GitHub 更新通知 <span class="tag-new">NEW in v1.5</span></h2>
+        <p>
+          Dock の右下隅に小さく現在のバージョン（例：<code>v1.5.1</code>）が表示されています。
+        </p>
+        <ul>
+          <li>バックグラウンドで GitHub（<code>pfutoz/MacDockLauncher</code>）の最新バージョンを自動確認します。</li>
+          <li>新しいバージョンが公開されると、バージョン表示が <span class="blink-demo">v1.5.1 → v1.6.0</span> のように明滅してお知らせします。</li>
+          <li>バージョン表示をクリックすると、既定のブラウザで GitHub ページが開きます。</li>
+        </ul>
+      </section>
+
+      <section class="section-card" id="faq">
+        <h2>❓ よくある質問・トラブルシューティング</h2>
+        <table>
+          <tr>
+            <th>Dock が出てこないときは？</th>
+            <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> を押すか、タスクトレイのアイコンを右クリック →「Dockを表示」で呼び出せます。</td>
+          </tr>
+          <tr>
+            <th>常に表示したままにしたい</th>
+            <td>Dock の余白を右クリック →「常に表示（ピン留め）」を ON にすると自動収納されなくなります。</td>
+          </tr>
+          <tr>
+            <th>ごみ箱を消したい・戻したい</th>
+            <td>Dock 余白の右クリックメニュー →「🗑️ ごみ箱を表示」、または設定画面の「配置・外観」タブからいつでも ON/OFF できます。</td>
+          </tr>
+          <tr>
+            <th>設定ファイルはどこに保存される？</th>
+            <td>設定画面の「システム・配布」タブ →「設定フォルダを開く」から直接開けます（通常は <code>%AppData%\MacDockLauncher\dock_config.json</code>、書き込み可能なフォルダ配置時は EXE と同じフォルダ）。</td>
+          </tr>
+          <tr>
+            <th>アンインストール方法</th>
+            <td>Windows の「設定」＞「アプリ」＞「インストールされているアプリ」から <strong>MacDockLauncher</strong> を選んで「アンインストール」を実行してください。</td>
+          </tr>
+        </table>
+      </section>
+
+      <footer>
+        MacDockLauncher v1.5.1 ローカルヘルプガイド &mdash; オフライン環境でもそのまま閲覧できます
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const btn = document.getElementById("themeToggle");
+      function updateLabel() {
+        btn.textContent = document.body.classList.contains("light")
+          ? "🌙 ダーク表示に切替"
+          : "☀️ ライト表示に切替";
+      }
+      btn.addEventListener("click", function () {
+        document.body.classList.toggle("light");
+        updateLabel();
+      });
+      updateLabel();
+    })();
+  </script>
+</body>
+</html>

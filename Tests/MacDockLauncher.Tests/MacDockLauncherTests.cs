@@ -287,6 +287,27 @@ public class HoverStackLayoutCalculatorTests
         Assert.Equal(3, threeCols.ColumnCount);
         Assert.Equal(9, threeCols.RowsPerColumn);
     }
+
+    [Fact]
+    public void CalculateFanIconSizeAndPose_CurvesSmoothlyAwayFromDock()
+    {
+        // Dock 48px -> HoverFan は約 1.15倍 (55px)
+        Assert.Equal(55.0, HoverStackLayoutCalculator.CalculateFanIconSize(48.0));
+        Assert.Equal(40.0, HoverStackLayoutCalculator.CalculateFanIconSize(24.0));
+        Assert.Equal(72.0, HoverStackLayoutCalculator.CalculateFanIconSize(80.0));
+
+        // 根元(index=0)はオフセット0・角度0
+        var root = HoverStackLayoutCalculator.CalculateFanItemPose(0, 6, 65.0, expandDownward: true, curveLeft: true);
+        Assert.Equal(0.0, root.OffsetX, precision: 3);
+        Assert.Equal(0.0, root.OffsetY, precision: 3);
+        Assert.Equal(0.0, root.AngleDeg, precision: 3);
+
+        // 先端(index=5)は下方向へ伸び、左へゆるやかにカーブ＆傾く
+        var tip = HoverStackLayoutCalculator.CalculateFanItemPose(5, 6, 65.0, expandDownward: true, curveLeft: true);
+        Assert.True(tip.OffsetY > 0);
+        Assert.True(tip.OffsetX < 0);
+        Assert.True(tip.AngleDeg > 0);
+    }
 }
 
 public class DockDragRemovalHelperTests

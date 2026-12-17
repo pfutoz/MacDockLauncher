@@ -11,29 +11,9 @@
         SizeToContent="WidthAndHeight"
         MouseEnter="Window_MouseEnter"
         MouseLeave="Window_MouseLeave">
-    <Grid x:Name="RootGrid" Margin="10" Opacity="0">
-        <Grid.RenderTransform>
-            <TransformGroup>
-                <ScaleTransform x:Name="StackScale" ScaleX="0.94" ScaleY="0.94"/>
-                <TranslateTransform x:Name="StackSlide" X="0" Y="0"/>
-            </TransformGroup>
-        </Grid.RenderTransform>
-
-        <Border x:Name="StackBorder"
-                CornerRadius="16"
-                BorderThickness="1.2"
-                Padding="10">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.42" Color="Black"/>
-            </Border.Effect>
-
-            <StackPanel>
-                <TextBlock x:Name="HeaderText"
-                           FontSize="12"
-                           FontWeight="Bold"
-                           Margin="6,0,6,8"/>
-                <StackPanel x:Name="ColumnsHost" Orientation="Horizontal"/>
-            </StackPanel>
-        </Border>
+    <!-- 背景枠なし：アイコンと浮遊ピルラベルだけがデスクトップ上へ美しく展開（隙間での誤クローズ防止に #01000000） -->
+    <Grid x:Name="RootGrid" Margin="6" Opacity="0" Background="#01000000" ClipToBounds="False">
+        <Canvas x:Name="FanCanvas" Visibility="Collapsed" Background="#01000000" ClipToBounds="False"/>
+        <StackPanel x:Name="ColumnsHost" Orientation="Horizontal" Visibility="Collapsed" Background="#01000000" ClipToBounds="False"/>
     </Grid>
 </Window>

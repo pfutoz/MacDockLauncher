@@ -2214,8 +2214,10 @@ public partial class DockWindow : Window
         var win = new HoverStackWindow(
             _config,
             groupItem.Id,
-            $"📁 {groupItem.Title}",
-            item => LaunchSafely(item, forceAdmin: false));
+            _layoutMetrics.EffectiveIconSize,
+            item => LaunchSafely(item, forceAdmin: false),
+            onOpenFullView: () => OpenGroupPopup(groupItem, anchor),
+            fullViewLabel: "グリッドで開く");
         AttachHoverStackEvents(win);
         _hoverStackWindow = win;
         win.ShowGroupItems(groupItem, anchor);
@@ -2232,8 +2234,10 @@ public partial class DockWindow : Window
         var win = new HoverStackWindow(
             _config,
             "__RECENT_STACK__",
-            "🕒 最近使った項目",
-            item => LaunchSafely(item, forceAdmin: false));
+            _layoutMetrics.EffectiveIconSize,
+            item => LaunchSafely(item, forceAdmin: false),
+            onOpenFullView: () => OpenRecentPopup(anchor),
+            fullViewLabel: "履歴センターを開く");
         AttachHoverStackEvents(win);
         _hoverStackWindow = win;
         win.ShowRecentItems(anchor);
