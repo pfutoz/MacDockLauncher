@@ -649,10 +649,7 @@ public partial class DockPopupWindow : Window
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        if (!_isRecentMode && _groupItem is not null &&
-            (e.Data.GetDataPresent(DataFormats.FileDrop) ||
-             e.Data.GetDataPresent(DataFormats.UnicodeText) ||
-             e.Data.GetDataPresent(DataFormats.Text)))
+        if (!_isRecentMode && _groupItem is not null && DropClassifier.CanAcceptDrop(e.Data))
         {
             e.Effects = DragDropEffects.Copy;
         }
@@ -670,35 +667,45 @@ public partial class DockPopupWindow : Window
             return;
         }
 
-        bool added = false;
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        List<DockItem> droppedItems = DropClassifier.ExtractFromDataObject(e.Data);
+        if (droppedItems.Count > 0)
         {
-            foreach (string file in files)
-            {
-                DockItem? item = DropClassifier.FromFileSystemPath(file);
-                if (item is not null)
-                {
-                    _groupItem.Children.Add(item);
-                    added = true;
-                }
-            }
-        }
-        else if (e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text))
-        {
-            string? text = e.Data.GetData(DataFormats.UnicodeText) as string
-                           ?? e.Data.GetData(DataFormats.Text) as string;
-            DockItem? urlItem = DropClassifier.FromUrlText(text ?? string.Empty);
-            if (urlItem is not null)
-            {
-                _groupItem.Children.Add(urlItem);
-                added = true;
-            }
-        }
-
-        if (added)
-        {
+            _groupItem.Children.AddRange(droppedItems);
             _onConfigMutated();
             RefreshGroupBody();
+
+            foreach (DockItem item in droppedItems)
+            {
+                if (!DropClassifier.IsFallbackHostTitle(item))
+                {
+                    continue;
+                }
+
+                DockItem captured = item;
+                _ = Task.Run(async () =>
+                {
+                    string? fetchedTitle = await FaviconService.FetchPageTitleAsync(captured.TargetPath).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(fetchedTitle))
+                    {
+                        return;
+                    }
+
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!DropClassifier.IsFallbackHostTitle(captured))
+                        {
+                            return;
+                        }
+
+                        captured.Title = fetchedTitle;
+                        _onConfigMutated();
+                        if (!_isClosing)
+                        {
+                            RefreshGroupBody();
+                        }
+                    });
+                });
+            }
         }
         e.Handled = true;
     }

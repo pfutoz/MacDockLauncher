@@ -62,6 +62,7 @@ public partial class DockWindow : Window
     private bool _isShown;
     private bool _isAnimatingOut;
     private bool _isDraggingInternal;
+    private bool _isPreviewMode;
     private enum DropZoneMode
     {
         None,
@@ -77,6 +78,20 @@ public partial class DockWindow : Window
     private DropZoneMode _dropZoneMode = DropZoneMode.None;
     private DockPopupWindow? _activePopup;
     private RecentCenterWindow? _recentWindow;
+    private HoverStackWindow? _hoverStackWindow;
+    private readonly DispatcherTimer _hoverOpenTimer;
+    private readonly DispatcherTimer _hoverCloseTimer;
+    private readonly DispatcherTimer _updateCheckTimer;
+    private string? _pendingHoverKey;
+    private Action? _pendingHoverAction;
+    private Image? _recycleBinImage;
+    private Border? _recycleBinContainer;
+    private DragRemoveBadgeWindow? _dragRemoveBadge;
+    private bool _dragShouldRemoveOnDrop;
+    private bool _dragWasCancelled;
+    private Drawing.Point _lastDragCursorPhysical;
+    private string _updateTargetUrl = UpdateCheckService.RepoUrl;
+    private bool _hasUpdateAvailable;
 
     public DockWindow(
         ConfigService configService,
@@ -102,6 +117,31 @@ public partial class DockWindow : Window
 
         ApplyConfig(_config, showImmediately: false);
         _edgeMonitor.Start();
+
+        _hoverOpenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+        _hoverOpenTimer.Tick += (_, _) =>
+        {
+            _hoverOpenTimer.Stop();
+            Action? action = _pendingHoverAction;
+            _pendingHoverAction = null;
+            if (!_isDraggingInternal && _isShown && !_isAnimatingOut)
+            {
+                action?.Invoke();
+            }
+        };
+
+        _hoverCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        _hoverCloseTimer.Tick += (_, _) =>
+        {
+            _hoverCloseTimer.Stop();
+            CloseHoverStackSmoothly();
+        };
+
+        DockVersionText.Text = UpdateCheckService.GetCurrentVersionDisplay();
+        _updateCheckTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
+        _updateCheckTimer.Tick += (_, _) => _ = CheckGitHubUpdateAsync();
+        _updateCheckTimer.Start();
+        _ = System.Threading.Tasks.Task.Delay(2200).ContinueWith(_ => _ = CheckGitHubUpdateAsync());
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -184,6 +224,27 @@ public partial class DockWindow : Window
         _edgeMonitor.IsPaused = paused;
     }
 
+    public void SetPreviewMode(bool enabled)
+    {
+        _isPreviewMode = enabled;
+        _edgeMonitor.IsPaused = enabled;
+        if (enabled)
+        {
+            ShowDock();
+        }
+    }
+
+    public void ApplyPreviewConfig(DockConfig previewConfig, bool visualOnly = false)
+    {
+        _config = previewConfig;
+        ApplyTheme();
+        if (!visualOnly)
+        {
+            RebuildItems();
+        }
+        ShowDock();
+    }
+
     public void ApplyConfig(DockConfig config, bool showImmediately)
     {
         _config = config;
@@ -221,11 +282,12 @@ public partial class DockWindow : Window
         }
 
         StartVSyncRendering();
+        RefreshRecycleBinIconAsync();
     }
 
     public void HideDock()
     {
-        if (!_isShown || _isAnimatingOut || _config.AlwaysVisible || _isDraggingInternal)
+        if (!_isShown || _isAnimatingOut || _config.AlwaysVisible || _isDraggingInternal || _isPreviewMode || _hoverStackWindow is { IsVisible: true })
         {
             return;
         }
@@ -244,6 +306,11 @@ public partial class DockWindow : Window
             _isHotkeyRegistered = false;
         }
         _hwndSource?.RemoveHook(WndProc);
+        _hoverOpenTimer.Stop();
+        _hoverCloseTimer.Stop();
+        _updateCheckTimer.Stop();
+        CloseHoverStackImmediate();
+        HideDragRemoveBadge();
         StopVSyncRendering();
         _edgeMonitor.Dispose();
         Close();
@@ -279,11 +346,19 @@ public partial class DockWindow : Window
         {
             DockBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, 248, 250, 252));
             DockBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(120, 148, 163, 184));
+            if (!_hasUpdateAvailable)
+            {
+                DockVersionText.Foreground = new SolidColorBrush(Color.FromArgb(145, 71, 85, 105));
+            }
         }
         else
         {
             DockBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, 22, 32, 50));
             DockBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
+            if (!_hasUpdateAvailable)
+            {
+                DockVersionText.Foreground = new SolidColorBrush(Color.FromArgb(145, 203, 213, 225));
+            }
         }
     }
 
@@ -291,6 +366,8 @@ public partial class DockWindow : Window
     {
         ItemsPanel.Children.Clear();
         _slots.Clear();
+        _recycleBinImage = null;
+        _recycleBinContainer = null;
 
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         ItemsPanel.Orientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical;
@@ -329,8 +406,8 @@ public partial class DockWindow : Window
             ItemsPanel.Children.Add(iconSlot.Element);
         }
 
-        // 今のMacのDock風: 右端（下端）に区切り線＋「最近使ったファイル・サーバー」スタックを常設
-        if (_config.ShowRecentStack)
+        // 今のMacのDock風: 右端（下端）に区切り線＋「ごみ箱（ファイル履歴の左側）」＋「最近使ったファイル・サーバー」スタックを常設
+        if (_config.ShowRecycleBin || _config.ShowRecentStack)
         {
             if (_config.Items.Count > 0)
             {
@@ -339,9 +416,19 @@ public partial class DockWindow : Window
                 ItemsPanel.Children.Add(divSlot.Element);
             }
 
-            DockSlot recentSlot = CreateRecentStackSlot(isHorizontal);
-            _slots.Add(recentSlot);
-            ItemsPanel.Children.Add(recentSlot.Element);
+            if (_config.ShowRecycleBin)
+            {
+                DockSlot binSlot = CreateRecycleBinSlot(isHorizontal);
+                _slots.Add(binSlot);
+                ItemsPanel.Children.Add(binSlot.Element);
+            }
+
+            if (_config.ShowRecentStack)
+            {
+                DockSlot recentSlot = CreateRecentStackSlot(isHorizontal);
+                _slots.Add(recentSlot);
+                ItemsPanel.Children.Add(recentSlot.Element);
+            }
         }
 
         // 未拡大時の静止中心座標(RestCenter)と全体長を事前計算（フィードバック発振ゼロの要）
@@ -531,8 +618,208 @@ public partial class DockWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        container.MouseLeftButtonUp += (_, _) => OpenRecentPopup(container);
+        container.MouseEnter += (_, _) => ScheduleHoverStackOpen("__RECENT_STACK__", () => OpenRecentHoverStack(container));
+        container.MouseLeave += (_, _) => ScheduleHoverStackClose();
+        container.MouseLeftButtonUp += (_, _) =>
+        {
+            CloseHoverStackImmediate();
+            OpenRecentPopup(container);
+        };
         return new DockSlot(dummyItem, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
+    }
+
+    private DockSlot CreateRecycleBinSlot(bool isHorizontal)
+    {
+        double baseSize = _layoutMetrics.EffectiveIconSize;
+        var dummyItem = new DockItem { Id = "__RECYCLE_BIN__", Type = DockItemType.Folder, Title = "ごみ箱" };
+        RecycleBinStatus status = RecycleBinService.QueryStatus();
+
+        var img = new Image
+        {
+            Source = IconExtractor.GetRecycleBinIcon(status.IsFull),
+            Width = baseSize,
+            Height = baseSize,
+            Stretch = Stretch.Uniform,
+            SnapsToDevicePixels = true
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var scaleTx = new ScaleTransform(1.0, 1.0);
+        var offsetTx = new TranslateTransform(0, 0);
+        var bounceTx = new TranslateTransform(0, 0);
+        var txGroup = new TransformGroup();
+        txGroup.Children.Add(scaleTx);
+        txGroup.Children.Add(offsetTx);
+        txGroup.Children.Add(bounceTx);
+
+        var container = new Border
+        {
+            Child = img,
+            Padding = new Thickness(4),
+            Margin = isHorizontal ? new Thickness(3, 0, 3, 0) : new Thickness(0, 3, 0, 3),
+            CornerRadius = new CornerRadius(12),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            AllowDrop = true,
+            ToolTip = CreateStyledToolTip(RecycleBinService.FormatTooltip(status)),
+            RenderTransformOrigin = GetEdgeTransformOrigin(),
+            RenderTransform = txGroup,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        _recycleBinImage = img;
+        _recycleBinContainer = container;
+
+        container.ContextMenu = BuildRecycleBinContextMenu();
+        container.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            CloseHoverStackImmediate();
+            try
+            {
+                RecycleBinService.OpenRecycleBin();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"ごみ箱を開けませんでした。\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        };
+
+        container.DragOver += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(ReorderFormat))
+            {
+                e.Effects = DragDropEffects.Move;
+                container.Background = new SolidColorBrush(Color.FromArgb(85, 239, 68, 68));
+            }
+            else
+            {
+                e.Effects = DragDropEffects.None;
+            }
+            e.Handled = true;
+        };
+
+        container.DragLeave += (_, _) => container.Background = Brushes.Transparent;
+
+        container.Drop += (_, e) =>
+        {
+            container.Background = Brushes.Transparent;
+            if (e.Data.GetDataPresent(ReorderFormat))
+            {
+                string? sourceId = e.Data.GetData(ReorderFormat) as string;
+                DockItem? removed = string.IsNullOrEmpty(sourceId)
+                    ? null
+                    : _config.Items.FirstOrDefault(x => x.Id == sourceId);
+                if (removed is not null)
+                {
+                    _config.Items.Remove(removed);
+                    Drawing.Point pt = ScreenEdgeMonitor.GetCursorPhysicalPosition();
+                    PoofEffectWindow.PlayAtScreenPoint(pt.X, pt.Y);
+                    SaveAndRefresh();
+                    e.Effects = DragDropEffects.Move;
+                }
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    RecycleBinService.MoveToRecycleBin(files, hwnd);
+                    RefreshRecycleBinIconAsync();
+                });
+                e.Effects = DragDropEffects.Move;
+            }
+            e.Handled = true;
+        };
+
+        return new DockSlot(dummyItem, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
+    }
+
+    private ContextMenu BuildRecycleBinContextMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) =>
+        {
+            _edgeMonitor.IsPaused = true;
+            RefreshRecycleBinIconAsync();
+            RecycleBinStatus st = RecycleBinService.QueryStatus();
+            if (menu.Items.Count > 1 && menu.Items[1] is MenuItem emptyItem)
+            {
+                emptyItem.IsEnabled = st.IsFull;
+            }
+        };
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
+
+        var openBin = new MenuItem { Header = "ごみ箱を開く" };
+        openBin.Click += (_, _) => RecycleBinService.OpenRecycleBin();
+        menu.Items.Add(openBin);
+
+        var emptyBin = new MenuItem { Header = "ごみ箱を空にする..." };
+        emptyBin.Click += (_, _) =>
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            _edgeMonitor.IsPaused = true;
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                RecycleBinService.EmptyRecycleBin(hwnd);
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    _edgeMonitor.IsPaused = _isPreviewMode;
+                    RefreshRecycleBinIconAsync();
+                });
+            });
+        };
+        menu.Items.Add(emptyBin);
+
+        var propsBin = new MenuItem { Header = "プロパティ" };
+        propsBin.Click += (_, _) => RecycleBinService.OpenProperties(new WindowInteropHelper(this).Handle);
+        menu.Items.Add(propsBin);
+
+        menu.Items.Add(new Separator());
+
+        var hideBin = new MenuItem { Header = "Dockからごみ箱を非表示" };
+        hideBin.Click += (_, _) =>
+        {
+            _config.ShowRecycleBin = false;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(hideBin);
+
+        return menu;
+    }
+
+    private void RefreshRecycleBinIconAsync()
+    {
+        if (!_config.ShowRecycleBin || _recycleBinImage is null || _recycleBinContainer is null)
+        {
+            return;
+        }
+
+        _ = System.Threading.Tasks.Task.Run(RecycleBinService.QueryStatus)
+            .ContinueWith(t =>
+            {
+                if (t.IsFaulted)
+                {
+                    return;
+                }
+
+                RecycleBinStatus status = t.Result;
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (_recycleBinImage is not null)
+                    {
+                        _recycleBinImage.Source = IconExtractor.GetRecycleBinIcon(status.IsFull);
+                    }
+                    if (_recycleBinContainer is not null)
+                    {
+                        _recycleBinContainer.ToolTip = CreateStyledToolTip(RecycleBinService.FormatTooltip(status));
+                    }
+                });
+            });
     }
 
     private DockSlot CreateSeparatorSlot(DockItem item, bool isHorizontal)
@@ -620,6 +907,13 @@ public partial class DockWindow : Window
         container.Drop += ItemContainer_Drop;
         container.AllowDrop = true;
 
+        if (item.Type == DockItemType.Group)
+        {
+            DockItem capturedGroup = item;
+            container.MouseEnter += (_, _) => ScheduleHoverStackOpen(capturedGroup.Id, () => OpenGroupHoverStack(capturedGroup, container));
+            container.MouseLeave += (_, _) => ScheduleHoverStackClose();
+        }
+
         return new DockSlot(item, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
     }
 
@@ -661,7 +955,7 @@ public partial class DockWindow : Window
         double baseSize = _layoutMetrics.EffectiveIconSize;
         double? rawMouseAxis = null;
 
-        if (_config.EnableMagnification && !_isDraggingInternal && !_edgeMonitor.IsPaused)
+        if (_config.EnableMagnification && !_isDraggingInternal && (!_edgeMonitor.IsPaused || _isPreviewMode))
         {
             try
             {
@@ -891,8 +1185,12 @@ public partial class DockWindow : Window
             ? screen.Bounds.Width / scaleX
             : screen.Bounds.Height / scaleY;
 
-        int iconCount = _config.Items.Count(x => x.Type != DockItemType.Separator) + (_config.ShowRecentStack ? 1 : 0);
-        int sepCount = _config.Items.Count(x => x.Type == DockItemType.Separator) + (_config.ShowRecentStack && _config.Items.Count > 0 ? 1 : 0);
+        bool hasUtilityIcons = _config.ShowRecycleBin || _config.ShowRecentStack;
+        int iconCount = _config.Items.Count(x => x.Type != DockItemType.Separator)
+                        + (_config.ShowRecycleBin ? 1 : 0)
+                        + (_config.ShowRecentStack ? 1 : 0);
+        int sepCount = _config.Items.Count(x => x.Type == DockItemType.Separator)
+                       + (hasUtilityIcons && _config.Items.Count > 0 ? 1 : 0);
 
         _layoutMetrics = DockLayoutCalculator.Calculate(
             screenExtent,
@@ -1037,8 +1335,11 @@ public partial class DockWindow : Window
         Point current = e.GetPosition(this);
         if (Math.Abs(current.X - _dragStartPoint.X) > 7 || Math.Abs(current.Y - _dragStartPoint.Y) > 7)
         {
+            CloseHoverStackImmediate();
             _isDraggingInternal = true;
             _edgeMonitor.IsPaused = true;
+            _dragShouldRemoveOnDrop = false;
+            _dragWasCancelled = false;
             _dragSourceBorder = sender as Border;
             if (_dragSourceBorder is not null)
             {
@@ -1046,13 +1347,21 @@ public partial class DockWindow : Window
                 _dragSourceBorder.Opacity = 0.4;
             }
 
+            DockItem draggedItem = _dragCandidate;
+            var dragSource = (DependencyObject)sender;
+            QueryContinueDragEventHandler queryHandler = (_, args) => OnInternalDragQueryContinue(args);
+            DragDrop.AddQueryContinueDragHandler(dragSource, queryHandler);
+
+            DragDropEffects dragResult = DragDropEffects.None;
             try
             {
-                var data = new DataObject(ReorderFormat, _dragCandidate.Id);
-                DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Move);
+                var data = new DataObject(ReorderFormat, draggedItem.Id);
+                dragResult = DragDrop.DoDragDrop(dragSource, data, DragDropEffects.Move);
             }
             finally
             {
+                DragDrop.RemoveQueryContinueDragHandler(dragSource, queryHandler);
+                HideDragRemoveBadge();
                 ClearDropHighlight();
                 if (_dragSourceBorder is not null)
                 {
@@ -1061,8 +1370,73 @@ public partial class DockWindow : Window
                 }
                 _isDraggingInternal = false;
                 _dragCandidate = null;
-                _edgeMonitor.IsPaused = false;
+                _edgeMonitor.IsPaused = _isPreviewMode;
             }
+
+            // 並び替え・グループ化されず、かつDockからしきい距離（90 DIP）以上離れた場所で離されたら「ポフッ」と登録削除！
+            if (dragResult == DragDropEffects.None &&
+                !_dragWasCancelled &&
+                _dragShouldRemoveOnDrop &&
+                _config.Items.Contains(draggedItem))
+            {
+                _config.Items.Remove(draggedItem);
+                PoofEffectWindow.PlayAtScreenPoint(_lastDragCursorPhysical.X, _lastDragCursorPhysical.Y);
+                SaveAndRefresh();
+            }
+        }
+    }
+
+    private void OnInternalDragQueryContinue(QueryContinueDragEventArgs e)
+    {
+        if (e.EscapePressed || e.Action == DragAction.Cancel)
+        {
+            _dragWasCancelled = true;
+            _dragShouldRemoveOnDrop = false;
+            HideDragRemoveBadge();
+            return;
+        }
+
+        Drawing.Point cursorPhys = ScreenEdgeMonitor.GetCursorPhysicalPosition();
+        _lastDragCursorPhysical = cursorPhys;
+
+        Drawing.Rectangle dockPhys = GetDockPhysicalBounds();
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        double sx = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
+        double sy = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+
+        double distDip = DockDragRemovalHelper.CalculateDistanceFromRect(
+            cursorPhys.X / sx,
+            cursorPhys.Y / sy,
+            dockPhys.Left / sx,
+            dockPhys.Top / sy,
+            dockPhys.Right / sx,
+            dockPhys.Bottom / sy);
+
+        _dragShouldRemoveOnDrop = DockDragRemovalHelper.ShouldRemoveOnDrop(distDip);
+        if (_dragShouldRemoveOnDrop)
+        {
+            _dragRemoveBadge ??= new DragRemoveBadgeWindow();
+            _dragRemoveBadge.MoveNearPhysicalCursor(cursorPhys.X, cursorPhys.Y);
+        }
+        else
+        {
+            HideDragRemoveBadge();
+        }
+    }
+
+    private void HideDragRemoveBadge()
+    {
+        if (_dragRemoveBadge is not null)
+        {
+            try
+            {
+                _dragRemoveBadge.Close();
+            }
+            catch
+            {
+                // 無視
+            }
+            _dragRemoveBadge = null;
         }
     }
 
@@ -1076,6 +1450,7 @@ public partial class DockWindow : Window
         if (sender is Border border && border.Tag is DockItem item)
         {
             _dragCandidate = null;
+            CloseHoverStackImmediate();
             if (item.Type == DockItemType.Group)
             {
                 OpenGroupPopup(item, border);
@@ -1190,9 +1565,7 @@ public partial class DockWindow : Window
             e.Effects = DragDropEffects.Move;
             e.Handled = true;
         }
-        else if (e.Data.GetDataPresent(DataFormats.FileDrop) ||
-                 e.Data.GetDataPresent(DataFormats.UnicodeText) ||
-                 e.Data.GetDataPresent(DataFormats.Text))
+        else if (DropClassifier.CanAcceptDrop(e.Data))
         {
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
@@ -1377,39 +1750,17 @@ public partial class DockWindow : Window
             return;
         }
 
-        // 外部ファイル/URLをグループアイコンへ直接ドロップした場合はグループ内に追加
+        // 外部ファイル/URLをグループアイコンへ直接ドロップした場合はグループ内に即追加
         if (sender is FrameworkElement targetFe &&
             targetFe.Tag is DockItem targetGroup &&
             targetGroup.Type == DockItemType.Group)
         {
-            bool addedToGroup = false;
-            if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            List<DockItem> droppedItems = DropClassifier.ExtractFromDataObject(e.Data);
+            if (droppedItems.Count > 0)
             {
-                foreach (string file in files)
-                {
-                    DockItem? dropped = DropClassifier.FromFileSystemPath(file);
-                    if (dropped is not null)
-                    {
-                        targetGroup.Children.Add(dropped);
-                        addedToGroup = true;
-                    }
-                }
-            }
-            else if (e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text))
-            {
-                string? text = e.Data.GetData(DataFormats.UnicodeText) as string
-                               ?? e.Data.GetData(DataFormats.Text) as string;
-                DockItem? urlItem = DropClassifier.FromUrlText(text ?? string.Empty);
-                if (urlItem is not null)
-                {
-                    targetGroup.Children.Add(urlItem);
-                    addedToGroup = true;
-                }
-            }
-
-            if (addedToGroup)
-            {
+                targetGroup.Children.AddRange(droppedItems);
                 SaveAndRefresh();
+                EnrichDroppedUrlTitlesAsync(droppedItems);
                 e.Handled = true;
                 return;
             }
@@ -1437,39 +1788,52 @@ public partial class DockWindow : Window
             return;
         }
 
-        bool added = false;
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        List<DockItem> droppedItems = DropClassifier.ExtractFromDataObject(e.Data);
+        if (droppedItems.Count > 0)
         {
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
-            {
-                foreach (string file in files)
-                {
-                    DockItem? item = DropClassifier.FromFileSystemPath(file);
-                    if (item is not null)
-                    {
-                        _config.Items.Add(item);
-                        added = true;
-                    }
-                }
-            }
-        }
-        else if (e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text))
-        {
-            string? text = e.Data.GetData(DataFormats.UnicodeText) as string
-                           ?? e.Data.GetData(DataFormats.Text) as string;
-            DockItem? urlItem = DropClassifier.FromUrlText(text ?? string.Empty);
-            if (urlItem is not null)
-            {
-                _config.Items.Add(urlItem);
-                added = true;
-            }
-        }
-
-        if (added)
-        {
+            _config.Items.AddRange(droppedItems);
             SaveAndRefresh();
+            EnrichDroppedUrlTitlesAsync(droppedItems);
         }
         e.Handled = true;
+    }
+
+    private void EnrichDroppedUrlTitlesAsync(IEnumerable<DockItem> addedItems)
+    {
+        foreach (DockItem item in addedItems)
+        {
+            if (!DropClassifier.IsFallbackHostTitle(item))
+            {
+                continue;
+            }
+
+            DockItem captured = item;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                string? fetchedTitle = await FaviconService.FetchPageTitleAsync(captured.TargetPath).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(fetchedTitle))
+                {
+                    return;
+                }
+
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (!DropClassifier.IsFallbackHostTitle(captured))
+                    {
+                        return;
+                    }
+
+                    captured.Title = fetchedTitle;
+                    _configService.Save(_config);
+
+                    DockSlot? slot = _slots.FirstOrDefault(s => s.Item?.Id == captured.Id);
+                    if (slot is not null)
+                    {
+                        slot.Element.ToolTip = CreateStyledToolTip(captured.Title);
+                    }
+                });
+            });
+        }
     }
 
     // --- コンテキストメニュー ---
@@ -1478,7 +1842,7 @@ public partial class DockWindow : Window
     {
         var menu = new ContextMenu();
         menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
-        menu.Closed += (_, _) => _edgeMonitor.IsPaused = false;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
 
         if (item.Type == DockItemType.Group)
         {
@@ -1585,7 +1949,7 @@ public partial class DockWindow : Window
     {
         var menu = new ContextMenu();
         menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
-        menu.Closed += (_, _) => _edgeMonitor.IsPaused = false;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
 
         var del = new MenuItem { Header = "この区切り線を削除" };
         del.Click += (_, _) =>
@@ -1606,7 +1970,7 @@ public partial class DockWindow : Window
 
         var menu = new ContextMenu();
         menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
-        menu.Closed += (_, _) => _edgeMonitor.IsPaused = false;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
 
         var edgeRoot = new MenuItem { Header = "配置位置" };
         foreach (DockEdge edge in Enum.GetValues<DockEdge>())
@@ -1658,6 +2022,18 @@ public partial class DockWindow : Window
             SaveAndRefresh();
         };
         menu.Items.Add(addSep);
+
+        var toggleRecycleBin = new MenuItem
+        {
+            Header = "🗑️ ごみ箱を表示",
+            IsChecked = _config.ShowRecycleBin
+        };
+        toggleRecycleBin.Click += (_, _) =>
+        {
+            _config.ShowRecycleBin = !_config.ShowRecycleBin;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(toggleRecycleBin);
 
         var toggleRecent = new MenuItem
         {
@@ -1791,6 +2167,153 @@ public partial class DockWindow : Window
         _recentWindow.Closed += (_, _) => _recentWindow = null;
         _recentWindow.Show();
         _recentWindow.Activate();
+    }
+
+    // --- ホバー展開スタック（グループ＆ファイル履歴） ---
+
+    private void ScheduleHoverStackOpen(string anchorKey, Action openAction)
+    {
+        if (_isDraggingInternal || _isPreviewMode)
+        {
+            return;
+        }
+
+        _hoverCloseTimer.Stop();
+        if (_hoverStackWindow is { IsVisible: true } && _hoverStackWindow.AnchorKey == anchorKey)
+        {
+            return;
+        }
+
+        _pendingHoverKey = anchorKey;
+        _pendingHoverAction = openAction;
+        _hoverOpenTimer.Stop();
+        _hoverOpenTimer.Start();
+    }
+
+    private void ScheduleHoverStackClose()
+    {
+        _hoverOpenTimer.Stop();
+        _pendingHoverAction = null;
+        _pendingHoverKey = null;
+
+        if (_hoverStackWindow is { IsVisible: true })
+        {
+            _hoverCloseTimer.Stop();
+            _hoverCloseTimer.Start();
+        }
+    }
+
+    private void OpenGroupHoverStack(DockItem groupItem, FrameworkElement anchor)
+    {
+        if (_activePopup is { IsVisible: true })
+        {
+            return;
+        }
+
+        CloseHoverStackImmediate();
+        var win = new HoverStackWindow(
+            _config,
+            groupItem.Id,
+            $"📁 {groupItem.Title}",
+            item => LaunchSafely(item, forceAdmin: false));
+        AttachHoverStackEvents(win);
+        _hoverStackWindow = win;
+        win.ShowGroupItems(groupItem, anchor);
+    }
+
+    private void OpenRecentHoverStack(FrameworkElement anchor)
+    {
+        if (_recentWindow is { IsVisible: true })
+        {
+            return;
+        }
+
+        CloseHoverStackImmediate();
+        var win = new HoverStackWindow(
+            _config,
+            "__RECENT_STACK__",
+            "🕒 最近使った項目",
+            item => LaunchSafely(item, forceAdmin: false));
+        AttachHoverStackEvents(win);
+        _hoverStackWindow = win;
+        win.ShowRecentItems(anchor);
+    }
+
+    private void AttachHoverStackEvents(HoverStackWindow win)
+    {
+        win.PointerEntered += () => _hoverCloseTimer.Stop();
+        win.PointerExited += () =>
+        {
+            _hoverCloseTimer.Stop();
+            _hoverCloseTimer.Start();
+        };
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_hoverStackWindow, win))
+            {
+                _hoverStackWindow = null;
+            }
+        };
+    }
+
+    private void CloseHoverStackSmoothly()
+    {
+        _hoverOpenTimer.Stop();
+        _hoverCloseTimer.Stop();
+        _hoverStackWindow?.CloseSmoothly();
+    }
+
+    private void CloseHoverStackImmediate()
+    {
+        _hoverOpenTimer.Stop();
+        _hoverCloseTimer.Stop();
+        _pendingHoverAction = null;
+        _pendingHoverKey = null;
+        if (_hoverStackWindow is not null)
+        {
+            _hoverStackWindow.SafeCloseImmediate();
+            _hoverStackWindow = null;
+        }
+    }
+
+    // --- GitHub バージョンチェック ＆ 明滅通知 ---
+
+    private async System.Threading.Tasks.Task CheckGitHubUpdateAsync()
+    {
+        UpdateCheckResult result = await UpdateCheckService.CheckForUpdateAsync().ConfigureAwait(false);
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            _updateTargetUrl = result.TargetUrl;
+            _hasUpdateAvailable = result.HasUpdate;
+
+            if (result.HasUpdate)
+            {
+                DockVersionText.Text = $"v{result.CurrentVersion} → v{result.LatestVersion}";
+                DockVersionText.Foreground = new SolidColorBrush(Color.FromRgb(250, 204, 21)); // 視認性の高いゴールドイエロー
+                DockVersionText.ToolTip = CreateStyledToolTip($"✨ 新バージョン v{result.LatestVersion} が GitHub に公開されています！\nクリックして GitHub を開く");
+
+                var blink = new DoubleAnimation(1.0, 0.22, TimeSpan.FromMilliseconds(850))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever
+                };
+                DockVersionText.BeginAnimation(OpacityProperty, blink);
+            }
+            else
+            {
+                DockVersionText.Text = UpdateCheckService.GetCurrentVersionDisplay();
+                DockVersionText.BeginAnimation(OpacityProperty, null);
+                DockVersionText.Opacity = 1.0;
+                DockVersionText.ToolTip = CreateStyledToolTip($"MacDockLauncher {UpdateCheckService.GetCurrentVersionDisplay()}\nクリックして GitHub を開く");
+                ApplyTheme();
+            }
+        });
+    }
+
+    private void DockVersionText_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        UpdateCheckService.OpenGitHubPage(_updateTargetUrl);
     }
 
     /// <summary>

@@ -125,17 +125,36 @@ public partial class App : Application
             return;
         }
 
-        _dockWindow?.SetMonitorPaused(true);
-        _settingsWindow = new SettingsWindow(_configService, _config, updatedConfig =>
-        {
-            _config = updatedConfig;
-            _configService.Save(_config);
-            _dockWindow?.ApplyConfig(_config, showImmediately: true);
-        });
+        bool isSaved = false;
+        _dockWindow?.SetPreviewMode(true);
+        _settingsWindow = new SettingsWindow(
+            _configService,
+            _config,
+            onPreview: (previewConfig, visualOnly) =>
+            {
+                _dockWindow?.ApplyPreviewConfig(previewConfig, visualOnly);
+            },
+            onSaved: updatedConfig =>
+            {
+                isSaved = true;
+                _config = updatedConfig;
+                _configService.Save(_config);
+                _dockWindow?.SetPreviewMode(false);
+                _dockWindow?.ApplyConfig(_config, showImmediately: true);
+            });
         _settingsWindow.Closed += (_, _) =>
         {
             _settingsWindow = null;
-            _dockWindow?.SetMonitorPaused(false);
+            _dockWindow?.SetPreviewMode(false);
+            if (!isSaved)
+            {
+                IconExtractor.ClearCache();
+                _dockWindow?.ApplyConfig(_config, showImmediately: _config.AlwaysVisible);
+                if (!_config.AlwaysVisible)
+                {
+                    _dockWindow?.HideDock();
+                }
+            }
         };
         _settingsWindow.Show();
     }

@@ -156,6 +156,39 @@ public class DropClassifierTests
             }
         }
     }
+
+    [Fact]
+    public void TryParseMozUrlBytes_ExtractsUrlAndPageTitle()
+    {
+        byte[] bytes = System.Text.Encoding.Unicode.GetBytes("https://github.com/openai\nGitHub - 開発ポータル\0");
+        bool ok = DropClassifier.TryParseMozUrlBytes(bytes, out string url, out string title);
+
+        Assert.True(ok);
+        Assert.Equal("https://github.com/openai", url);
+        Assert.Equal("GitHub - 開発ポータル", title);
+    }
+
+    [Fact]
+    public void TryExtractTitleFromFileGroupDescriptorW_ExtractsVirtualUrlFileTitle()
+    {
+        byte[] buf = new byte[600];
+        BitConverter.GetBytes(1).CopyTo(buf, 0); // cItems = 1
+        byte[] nameBytes = System.Text.Encoding.Unicode.GetBytes("Google 検索ポータル.url\0");
+        nameBytes.CopyTo(buf, 76);
+
+        string? title = DropClassifier.TryExtractTitleFromFileGroupDescriptorW(buf);
+        Assert.Equal("Google 検索ポータル", title);
+    }
+
+    [Fact]
+    public void IsFallbackHostTitle_DistinguishesHostFallbackFromRealTitle()
+    {
+        var fallback = new DockItem { Type = DockItemType.Url, Title = "example.com", TargetPath = "https://example.com/docs" };
+        var titled = new DockItem { Type = DockItemType.Url, Title = "公式ドキュメント", TargetPath = "https://example.com/docs" };
+
+        Assert.True(DropClassifier.IsFallbackHostTitle(fallback));
+        Assert.False(DropClassifier.IsFallbackHostTitle(titled));
+    }
 }
 
 public class FaviconServiceTests
@@ -179,6 +212,128 @@ public class FaviconServiceTests
         Assert.True(FaviconService.IsLocalOrPrivateHost("10.0.0.5"));
         Assert.False(FaviconService.IsLocalOrPrivateHost("jp.toto.com"));
         Assert.False(FaviconService.IsLocalOrPrivateHost("google.com"));
+    }
+
+    [Fact]
+    public void ExtractTitleFromHtml_ExtractsTitleAndOgTitleFallback()
+    {
+        string html1 = "<html><head><title>  GitHub &amp; Docs \n Portal </title></head></html>";
+        Assert.Equal("GitHub & Docs Portal", FaviconService.ExtractTitleFromHtml(html1));
+
+        string html2 = "<html><head><meta property=\"og:title\" content=\"社内ポータルトップ\"></head></html>";
+        Assert.Equal("社内ポータルトップ", FaviconService.ExtractTitleFromHtml(html2));
+    }
+}
+
+public class InstalledAppsServiceTests
+{
+    [Fact]
+    public void GetTaskbarPinnedApps_ScansShortcutsAndFiltersExcludedKeywords()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "TaskbarTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "Google Chrome.lnk"), string.Empty);
+            File.WriteAllText(Path.Combine(tempDir, "Visual Studio Code.lnk"), string.Empty);
+            File.WriteAllText(Path.Combine(tempDir, "Uninstall Something.lnk"), string.Empty);
+            File.WriteAllText(Path.Combine(tempDir, "notes.txt"), string.Empty);
+
+            var apps = InstalledAppsService.GetTaskbarPinnedApps(tempDir);
+            Assert.Equal(2, apps.Count);
+            Assert.All(apps, a => Assert.Equal(AppSourceKind.TaskbarPinned, a.Source));
+            Assert.Contains(apps, a => a.Title == "Google Chrome");
+            Assert.Contains(apps, a => a.Title == "Visual Studio Code");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TryExtractExecutablePathFromCommandLine_ParsesQuotedAndUnquotedPaths()
+    {
+        Assert.Equal(
+            @"C:\Program Files\Everything\Everything.exe",
+            InstalledAppsService.TryExtractExecutablePathFromCommandLine("\"C:\\Program Files\\Everything\\Everything.exe\" -startup"));
+
+        Assert.Equal(
+            @"C:\Program Files (x86)\Stream Controller\Stream Controller.exe",
+            InstalledAppsService.TryExtractExecutablePathFromCommandLine(@"C:\Program Files (x86)\Stream Controller\Stream Controller.exe --RunInBackground"));
+    }
+}
+
+public class HoverStackLayoutCalculatorTests
+{
+    [Fact]
+    public void Calculate_SingleColumnWhenItemsFit_AndWrapsToMultipleColumnsWhenOverflowing()
+    {
+        // 420px / 42px = 10行収まる -> 8件なら1列
+        var single = HoverStackLayoutCalculator.Calculate(itemCount: 8, availableHeightDip: 420, rowHeightDip: 42);
+        Assert.Equal(1, single.ColumnCount);
+        Assert.Equal(8, single.RowsPerColumn);
+
+        // 10行までしか収まらない高さに 18件 -> 2列 (各9行)
+        var twoCols = HoverStackLayoutCalculator.Calculate(itemCount: 18, availableHeightDip: 420, rowHeightDip: 42);
+        Assert.Equal(2, twoCols.ColumnCount);
+        Assert.Equal(9, twoCols.RowsPerColumn);
+
+        // 25件 -> 3列 (各9行)
+        var threeCols = HoverStackLayoutCalculator.Calculate(itemCount: 25, availableHeightDip: 420, rowHeightDip: 42);
+        Assert.Equal(3, threeCols.ColumnCount);
+        Assert.Equal(9, threeCols.RowsPerColumn);
+    }
+}
+
+public class DockDragRemovalHelperTests
+{
+    [Fact]
+    public void CalculateDistanceAndShouldRemove_ProtectsNearDragAndAllowsFarDrag()
+    {
+        // Dock 矩形内 -> 距離0 -> 削除しない
+        double inside = DockDragRemovalHelper.CalculateDistanceFromRect(500, 30, 200, 0, 1000, 72);
+        Assert.Equal(0.0, inside, precision: 3);
+        Assert.False(DockDragRemovalHelper.ShouldRemoveOnDrop(inside));
+
+        // 並び替えで少しはみ出した(50 DIP) -> 削除しない（誤爆防止）
+        double near = DockDragRemovalHelper.CalculateDistanceFromRect(500, 122, 200, 0, 1000, 72);
+        Assert.Equal(50.0, near, precision: 3);
+        Assert.False(DockDragRemovalHelper.ShouldRemoveOnDrop(near));
+
+        // デスクトップへしっかり引っ張った(110 DIP) -> 削除する
+        double far = DockDragRemovalHelper.CalculateDistanceFromRect(500, 182, 200, 0, 1000, 72);
+        Assert.Equal(110.0, far, precision: 3);
+        Assert.True(DockDragRemovalHelper.ShouldRemoveOnDrop(far));
+    }
+}
+
+public class RecycleBinServiceTests
+{
+    [Fact]
+    public void FormatTooltip_FormatsEmptyAndPopulatedStates()
+    {
+        Assert.Equal("ごみ箱（空）", RecycleBinService.FormatTooltip(new RecycleBinStatus(0, 0)));
+        string full = RecycleBinService.FormatTooltip(new RecycleBinStatus(5, 2 * 1024 * 1024));
+        Assert.Contains("5 項目", full);
+        Assert.Contains("2 MB", full);
+    }
+}
+
+public class UpdateCheckServiceTests
+{
+    [Fact]
+    public void IsNewerVersion_ComparesSemanticVersionsAccurately()
+    {
+        Assert.True(UpdateCheckService.IsNewerVersion("1.5.0", "v1.6.0"));
+        Assert.True(UpdateCheckService.IsNewerVersion("1.5.0", "1.5.1"));
+        Assert.True(UpdateCheckService.IsNewerVersion("v1.5.0", "2.0"));
+        Assert.False(UpdateCheckService.IsNewerVersion("1.5.0", "v1.5.0"));
+        Assert.False(UpdateCheckService.IsNewerVersion("1.5.0", "1.5"));
+        Assert.False(UpdateCheckService.IsNewerVersion("1.5.0", "1.4.9"));
     }
 }
 

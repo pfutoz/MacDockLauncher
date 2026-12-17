@@ -44,6 +44,78 @@ public static class IconExtractor
         return icon;
     }
 
+    public static ImageSource GetRecycleBinIcon(bool isFull)
+    {
+        string key = isFull ? "__RECYCLE_BIN_FULL__" : "__RECYCLE_BIN_EMPTY__";
+        if (Cache.TryGetValue(key, out ImageSource? cached))
+        {
+            return cached;
+        }
+
+        ImageSource? icon = TryExtractStockIcon(isFull ? SIID_RECYCLERFULL : SIID_RECYCLER);
+        icon ??= CreateVectorBadgeIcon("#475569", "#94A3B8", isFull ? "FULL" : "BIN");
+        if (icon.CanFreeze)
+        {
+            icon.Freeze();
+        }
+        Cache[key] = icon;
+        return icon;
+    }
+
+    private static ImageSource? TryExtractStockIcon(uint stockIconId)
+    {
+        try
+        {
+            var sii = new SHSTOCKICONINFO { cbSize = (uint)Marshal.SizeOf<SHSTOCKICONINFO>() };
+            if (SHGetStockIconInfo(stockIconId, SHGSI_SYSICONINDEX, ref sii) == 0)
+            {
+                foreach (int shil in new[] { SHIL_JUMBO, SHIL_EXTRALARGE })
+                {
+                    Guid iidImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
+                    if (SHGetImageList(shil, ref iidImageList, out IImageList? imageList) == 0 && imageList is not null)
+                    {
+                        IntPtr hIcon = IntPtr.Zero;
+                        try
+                        {
+                            if (imageList.GetIcon(sii.iSysImageIndex, ILD_TRANSPARENT, ref hIcon) == 0 && hIcon != IntPtr.Zero)
+                            {
+                                return ConvertHIconToImageSource(hIcon);
+                            }
+                        }
+                        finally
+                        {
+                            if (hIcon != IntPtr.Zero)
+                            {
+                                DestroyIcon(hIcon);
+                            }
+                            Marshal.ReleaseComObject(imageList);
+                        }
+                    }
+                }
+            }
+
+            var fallback = new SHSTOCKICONINFO { cbSize = (uint)Marshal.SizeOf<SHSTOCKICONINFO>() };
+            if (SHGetStockIconInfo(stockIconId, SHGSI_ICON | SHGSI_LARGEICON, ref fallback) == 0 &&
+                fallback.hIcon != IntPtr.Zero)
+            {
+                try
+                {
+                    return ConvertHIconToImageSource(fallback.hIcon);
+                }
+                finally
+                {
+                    DestroyIcon(fallback.hIcon);
+                }
+            }
+        }
+        catch
+        {
+            // フォールバックへ
+        }
+
+        return null;
+    }
+
     public static ImageSource CreateRecentStackIcon()
     {
         const string key = "__RECENT_STACK__";
@@ -436,9 +508,28 @@ public static class IconExtractor
     private const uint SHGFI_ICON = 0x000000100;
     private const uint SHGFI_LARGEICON = 0x000000000;
     private const uint SHGFI_SYSICONINDEX = 0x000004000;
+    private const uint SHGSI_ICON = 0x000000100;
+    private const uint SHGSI_LARGEICON = 0x000000000;
+    private const uint SHGSI_SYSICONINDEX = 0x000004000;
+    private const uint SIID_RECYCLER = 31;
+    private const uint SIID_RECYCLERFULL = 32;
     private const int SHIL_EXTRALARGE = 0x2;
     private const int SHIL_JUMBO = 0x4;
     private const int ILD_TRANSPARENT = 0x00000001;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHSTOCKICONINFO
+    {
+        public uint cbSize;
+        public IntPtr hIcon;
+        public int iSysImageIndex;
+        public int iIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szPath;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetStockIconInfo(uint siid, uint uFlags, ref SHSTOCKICONINFO psii);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEINFO

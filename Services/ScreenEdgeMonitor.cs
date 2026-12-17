@@ -187,8 +187,10 @@ public sealed class ScreenEdgeMonitor : IDisposable
         {
             _dockLeftAt = null;
 
-            // 誤爆ガード: 左ボタン押下中（ウィンドウ移動・タブドラッグ・Windowsスナップ中）は出現を抑止
-            if (config.ExcludeScreenCorners && IsLeftMouseButtonDown())
+            // 誤爆ガード: ウィンドウ移動・リサイズ（Windowsスナップ等）中は出現を完全抑止
+            // URLやファイルのドラッグ中は、画面端中央に少しホールド（350ms以上）したときのみ出現を許可する
+            bool isLeftDown = IsLeftMouseButtonDown();
+            if (config.ExcludeScreenCorners && isLeftDown && IsWindowMovingOrResizing())
             {
                 _edgeEnteredAt = null;
                 return;
@@ -197,8 +199,9 @@ public sealed class ScreenEdgeMonitor : IDisposable
             bool inTrigger = IsCursorInTriggerZone(cursor, bounds, config.Edge, config.ExcludeScreenCorners);
             if (inTrigger)
             {
-                // フリック速度検知: 勢いよく端に当てた場合はディレイ 0ms で即時出現
-                bool isFlick = config.EnableFlickShow &&
+                // フリック速度検知: 勢いよく端に当てた場合はディレイ 0ms で即時出現（ドラッグ中は誤爆防止のため無効）
+                bool isFlick = !isLeftDown &&
+                               config.EnableFlickShow &&
                                _recentPeakApproachSpeed >= FlickSpeedThresholdPxPerSec &&
                                (now - _peakSpeedTimestampUtc).TotalMilliseconds <= 140;
                 if (isFlick)
@@ -209,9 +212,10 @@ public sealed class ScreenEdgeMonitor : IDisposable
                     return;
                 }
 
-                // ゆっくり近づいた場合は設定ディレイ押し当てたときのみ出現
+                // ゆっくり近づいた場合は設定ディレイ押し当てたときのみ出現（ドラッグ中は350ms以上ホールド）
+                int requiredDelayMs = isLeftDown ? Math.Max(config.ShowDelayMs, 350) : config.ShowDelayMs;
                 _edgeEnteredAt ??= now;
-                if ((now - _edgeEnteredAt.Value).TotalMilliseconds >= config.ShowDelayMs)
+                if ((now - _edgeEnteredAt.Value).TotalMilliseconds >= requiredDelayMs)
                 {
                     _edgeEnteredAt = null;
                     RequestShow?.Invoke();
@@ -247,6 +251,12 @@ public sealed class ScreenEdgeMonitor : IDisposable
     }
 
     private static bool IsLeftMouseButtonDown() => (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+    private static bool IsWindowMovingOrResizing()
+    {
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        return GetGUIThreadInfo(0, ref info) && (info.flags & GUI_INMOVESIZE) != 0;
+    }
 
     /// <summary>
     /// 現在フォアグラウンドにあるウィンドウがデスクトップ（Progman / WorkerW / Shell_TrayWnd）かを判定します。
@@ -293,6 +303,7 @@ public sealed class ScreenEdgeMonitor : IDisposable
     }
 
     private const int VK_LBUTTON = 0x01;
+    private const uint GUI_INMOVESIZE = 0x00000002;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
@@ -301,12 +312,39 @@ public sealed class ScreenEdgeMonitor : IDisposable
         public int Y;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

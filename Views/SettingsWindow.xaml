@@ -3,11 +3,35 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MacDockLauncher 設定"
         Icon="pack://application:,,,/Assets/app_icon.png"
-        Width="640"
-        Height="620"
+        Width="720"
+        MinWidth="680"
+        Height="640"
         WindowStartupLocation="CenterScreen"
         Background="#F8FAFC"
         PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <DataTemplate x:Key="AppRowTemplate">
+            <DockPanel Margin="2,3">
+                <Button DockPanel.Dock="Right"
+                        Content="+ 追加"
+                        Padding="10,3"
+                        FontSize="11.5"
+                        Style="{StaticResource ModernButton}"
+                        Tag="{Binding}"
+                        Click="QuickAddAppBtn_Click"/>
+                <Image DockPanel.Dock="Left"
+                       Source="{Binding Icon}"
+                       Width="24"
+                       Height="24"
+                       Margin="0,0,10,0"
+                       VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Entry.Title}" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock Text="{Binding Entry.Category}" Foreground="#64748B" FontSize="11"/>
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+    </Window.Resources>
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
@@ -34,10 +58,10 @@
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="張り付き位置" VerticalAlignment="Center" Margin="0,0,0,10"/>
-                            <ComboBox x:Name="EdgeCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Padding="6,4"/>
+                            <ComboBox x:Name="EdgeCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Padding="6,4" SelectionChanged="PreviewSetting_Changed"/>
 
                             <TextBlock Grid.Row="1" Grid.Column="0" Text="表示ディスプレイ" VerticalAlignment="Center" Margin="0,0,0,10"/>
-                            <ComboBox x:Name="MonitorCombo" Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" Padding="6,4"/>
+                            <ComboBox x:Name="MonitorCombo" Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" Padding="6,4" SelectionChanged="PreviewSetting_Changed"/>
 
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="出現ディレイ (ms)" VerticalAlignment="Center" Margin="0,0,0,10"/>
                             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
@@ -52,12 +76,13 @@
                             </StackPanel>
                         </Grid>
 
-                        <CheckBox x:Name="AlwaysVisibleCheck" Content="自動収納せず常に表示する（ピン留め）" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="FlickShowCheck" Content="⚡ フリック速度検知（画面端へ勢いよく当てたらディレイ0msで即出現）" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="ShowOnDesktopCheck" Content="🖥️ Windows起動直後・デスクトップ表示中は自動でDockを表示する" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="ExcludeCornersCheck" Content="🛡️ 誤爆ガード（左右の角18%を除外＆左ドラッグ中は出現を抑止）" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="GlobalHotkeyCheck" Content="🎯 グローバルホットキー（Ctrl + Shift + D）でどこからでも瞬間召喚" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="ShowRecentStackCheck" Content="Dockの端に「最近使ったファイル・サーバー」スタックを表示する（Mac風）" Margin="0,0,0,18"/>
+                        <CheckBox x:Name="AlwaysVisibleCheck" Content="自動収納せず常に表示する（ピン留め）" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="FlickShowCheck" Content="⚡ フリック速度検知（画面端へ勢いよく当てたらディレイ0msで即出現）" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ShowOnDesktopCheck" Content="🖥️ Windows起動直後・デスクトップ表示中は自動でDockを表示する" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ExcludeCornersCheck" Content="🛡️ 誤爆ガード（左右の角18%を除外＆ウィンドウ移動中は出現を抑止）" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="GlobalHotkeyCheck" Content="🎯 グローバルホットキー（Ctrl + Shift + D）でどこからでも瞬間召喚" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ShowRecycleBinCheck" Content="🗑️ Dockの端に「ごみ箱」（Windows標準と同一機能）を表示する" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ShowRecentStackCheck" Content="Dockの端に「最近使ったファイル・サーバー」スタックを表示する（Mac風）" Margin="0,0,0,18" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
 
                         <Separator Margin="0,0,0,14"/>
                         <TextBlock Text="Mac Dock風 外観とアニメーション" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,0,0,10"/>
@@ -75,7 +100,7 @@
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="テーマ" VerticalAlignment="Center" Margin="0,0,0,10"/>
-                            <ComboBox x:Name="ThemeCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Padding="6,4"/>
+                            <ComboBox x:Name="ThemeCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Padding="6,4" SelectionChanged="PreviewSetting_Changed"/>
 
                             <TextBlock Grid.Row="1" Grid.Column="0" Text="基本アイコンサイズ" VerticalAlignment="Center" Margin="0,0,0,10"/>
                             <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,10">
@@ -96,7 +121,7 @@
                             </StackPanel>
                         </Grid>
 
-                        <CheckBox x:Name="MagCheck" Content="マウスホバー時のMac風アイコン拡大（Magnification）を有効にする" Margin="0,6,0,0"/>
+                        <CheckBox x:Name="MagCheck" Content="マウスホバー時のMac風アイコン拡大（Magnification）を有効にする" Margin="0,6,0,0" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -128,8 +153,100 @@
                 </Grid>
             </TabItem>
 
-            <!-- タブ3: アプリ一覧から追加 -->
-            <TabItem Header="アプリ一覧から追加" Padding="12,6">
+            <!-- タブ3: タスクバーから追加 -->
+            <TabItem Header="📌 タスクバー" Padding="10,6">
+                <Grid Margin="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TaskbarSearchBox" Grid.Column="0" Padding="8,5" Margin="0,0,8,0"
+                                 TextChanged="TaskbarSearchBox_TextChanged"
+                                 ToolTip="タスクバーのアプリ名で絞り込み"/>
+                        <Button Grid.Column="1" Content="🔄 再スキャン" Style="{StaticResource ModernButton}" Click="RescanAppsBtn_Click"/>
+                    </Grid>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <TextBlock Text="追加先:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="TaskbarTargetCombo" Padding="6,4" MinWidth="180" HorizontalAlignment="Left" Margin="0,0,8,0"/>
+                        <Button DockPanel.Dock="Right"
+                                Content="📌 タスクバーを一括追加"
+                                Padding="10,4"
+                                FontSize="12"
+                                Style="{StaticResource ModernButton}"
+                                Click="BulkAddTaskbarBtn_Click"
+                                ToolTip="タスクバーにピン留めされた未登録アプリをまとめて追加します"/>
+                        <TextBlock Text="※ダブルクリックまたは「+ 追加」で追加" VerticalAlignment="Center" Foreground="#64748B" FontSize="11.5" Margin="4,0,8,0"/>
+                    </DockPanel>
+
+                    <ListBox x:Name="TaskbarAppsListBox"
+                             Grid.Row="2"
+                             BorderBrush="#CBD5E1"
+                             Padding="4"
+                             MouseDoubleClick="AppListBox_MouseDoubleClick"
+                             HorizontalContentAlignment="Stretch"
+                             ItemTemplate="{StaticResource AppRowTemplate}"/>
+
+                    <TextBlock x:Name="TaskbarStatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#15803D" FontWeight="SemiBold" FontSize="12"/>
+                </Grid>
+            </TabItem>
+
+            <!-- タブ4: スタートアップから追加 -->
+            <TabItem Header="🚀 スタートアップ" Padding="10,6">
+                <Grid Margin="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="StartupSearchBox" Grid.Column="0" Padding="8,5" Margin="0,0,8,0"
+                                 TextChanged="StartupSearchBox_TextChanged"
+                                 ToolTip="スタートアップ登録アプリ名で絞り込み"/>
+                        <Button Grid.Column="1" Content="🔄 再スキャン" Style="{StaticResource ModernButton}" Click="RescanAppsBtn_Click"/>
+                    </Grid>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <TextBlock Text="追加先:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="StartupTargetCombo" Padding="6,4" MinWidth="180" HorizontalAlignment="Left" Margin="0,0,8,0"/>
+                        <Button DockPanel.Dock="Right"
+                                Content="🚀 スタートアップを一括追加"
+                                Padding="10,4"
+                                FontSize="12"
+                                Style="{StaticResource ModernButton}"
+                                Click="BulkAddStartupBtn_Click"
+                                ToolTip="Windowsスタートアップに登録されている未登録アプリをまとめて追加します"/>
+                        <TextBlock Text="※ダブルクリックまたは「+ 追加」で追加" VerticalAlignment="Center" Foreground="#64748B" FontSize="11.5" Margin="4,0,8,0"/>
+                    </DockPanel>
+
+                    <ListBox x:Name="StartupAppsListBox"
+                             Grid.Row="2"
+                             BorderBrush="#CBD5E1"
+                             Padding="4"
+                             MouseDoubleClick="AppListBox_MouseDoubleClick"
+                             HorizontalContentAlignment="Stretch"
+                             ItemTemplate="{StaticResource AppRowTemplate}"/>
+
+                    <TextBlock x:Name="StartupStatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#15803D" FontWeight="SemiBold" FontSize="12"/>
+                </Grid>
+            </TabItem>
+
+            <!-- タブ5: アプリ一覧（スタートメニュー）から追加 -->
+            <TabItem Header="📦 アプリ一覧" Padding="10,6">
                 <Grid Margin="14">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -145,46 +262,23 @@
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="AppSearchBox" Grid.Column="0" Padding="8,5" Margin="0,0,8,0"
                                  TextChanged="AppSearchBox_TextChanged"
-                                 ToolTip="アプリ名で絞り込み（例: Excel, 秀丸, OBS）"/>
+                                 ToolTip="スタートメニューのアプリ名で絞り込み（例: Excel, 秀丸, OBS）"/>
                         <Button Grid.Column="1" Content="🔄 再スキャン" Style="{StaticResource ModernButton}" Click="RescanAppsBtn_Click"/>
                     </Grid>
 
                     <DockPanel Grid.Row="1" Margin="0,0,0,8">
                         <TextBlock Text="追加先:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold"/>
-                        <ComboBox x:Name="AddTargetCombo" Padding="6,4" MinWidth="220" HorizontalAlignment="Left"/>
-                        <TextBlock Text="  ※下のアプリをクリックして「追加」またはダブルクリックで即登録" VerticalAlignment="Center" Foreground="#64748B" FontSize="11.5"/>
+                        <ComboBox x:Name="AddTargetCombo" Padding="6,4" MinWidth="200" HorizontalAlignment="Left" Margin="0,0,8,0"/>
+                        <TextBlock Text="※ダブルクリックまたは「+ 追加」で追加" VerticalAlignment="Center" Foreground="#64748B" FontSize="11.5"/>
                     </DockPanel>
 
                     <ListBox x:Name="InstalledAppsListBox"
                              Grid.Row="2"
                              BorderBrush="#CBD5E1"
                              Padding="4"
-                             MouseDoubleClick="InstalledAppsListBox_MouseDoubleClick"
-                             HorizontalContentAlignment="Stretch">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <DockPanel Margin="2,3">
-                                    <Button DockPanel.Dock="Right"
-                                            Content="+ 追加"
-                                            Padding="10,3"
-                                            FontSize="11.5"
-                                            Style="{StaticResource ModernButton}"
-                                            Tag="{Binding}"
-                                            Click="QuickAddAppBtn_Click"/>
-                                    <Image DockPanel.Dock="Left"
-                                           Source="{Binding Icon}"
-                                           Width="24"
-                                           Height="24"
-                                           Margin="0,0,10,0"
-                                           VerticalAlignment="Center"/>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Entry.Title}" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="{Binding Entry.Category}" Foreground="#64748B" FontSize="11"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                             MouseDoubleClick="AppListBox_MouseDoubleClick"
+                             HorizontalContentAlignment="Stretch"
+                             ItemTemplate="{StaticResource AppRowTemplate}"/>
 
                     <TextBlock x:Name="AppAddStatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#15803D" FontWeight="SemiBold" FontSize="12"/>
                 </Grid>
@@ -211,16 +305,30 @@
 
         <DockPanel Grid.Row="1" Margin="0,14,0,0">
             <!-- 隠し機能トリガー: バージョン表記を5回連続クリック（または Ctrl+Shift+O）で院内ツール自動登録 -->
-            <TextBlock x:Name="VersionLabel"
-                       DockPanel.Dock="Left"
-                       Text="MacDockLauncher v1.4.0"
-                       VerticalAlignment="Center"
-                       Foreground="#94A3B8"
-                       FontSize="11.5"
-                       Cursor="Hand"
-                       MouseLeftButtonUp="VersionLabel_MouseLeftButtonUp"/>
+            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="VersionLabel"
+                               Text="MacDockLauncher v1.5.0"
+                               Foreground="#94A3B8"
+                               FontSize="11.5"
+                               Cursor="Hand"
+                               MouseLeftButtonUp="VersionLabel_MouseLeftButtonUp"/>
+                    <TextBlock x:Name="UpdateBadgeText"
+                               Visibility="Collapsed"
+                               Margin="8,0,0,0"
+                               Foreground="#0284C7"
+                               FontWeight="Bold"
+                               FontSize="11.5"
+                               Cursor="Hand"
+                               ToolTip="クリックしてGitHubを開きます"
+                               MouseLeftButtonUp="UpdateBadgeText_MouseLeftButtonUp"/>
+                </StackPanel>
+                <TextBlock Text="※変更はリアルタイムにプレビューされます（キャンセルで元に戻ります）"
+                           Foreground="#64748B"
+                           FontSize="11"/>
+            </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" Click="CancelBtn_Click"/>
+                <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" IsCancel="True" Click="CancelBtn_Click"/>
                 <Button Content="適用して閉じる" Style="{StaticResource PrimaryButton}" Click="SaveBtn_Click"/>
             </StackPanel>
         </DockPanel>

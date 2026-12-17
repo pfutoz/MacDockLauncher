@@ -18,17 +18,26 @@ namespace MacDockLauncher.Views;
 public partial class SettingsWindow : Window
 {
     private readonly ConfigService _configService;
+    private readonly Action<DockConfig, bool>? _onPreview;
     private readonly Action<DockConfig> _onSaved;
     private readonly DockConfig _workingConfig;
-    private List<InstalledAppRow> _allInstalledApps = new();
+    private List<InstalledAppRow> _taskbarApps = new();
+    private List<InstalledAppRow> _startupApps = new();
+    private List<InstalledAppRow> _startMenuApps = new();
+    private bool _isPopulating;
     private int _secretClickCount;
     private DateTime _lastSecretClickUtc = DateTime.MinValue;
 
-    public SettingsWindow(ConfigService configService, DockConfig currentConfig, Action<DockConfig> onSaved)
+    public SettingsWindow(
+        ConfigService configService,
+        DockConfig currentConfig,
+        Action<DockConfig, bool>? onPreview,
+        Action<DockConfig> onSaved)
     {
         InitializeComponent();
 
         _configService = configService;
+        _onPreview = onPreview;
         _onSaved = onSaved;
         _workingConfig = CloneConfig(currentConfig);
 
@@ -38,57 +47,91 @@ public partial class SettingsWindow : Window
 
     private void PopulateControls()
     {
-        EdgeCombo.ItemsSource = new[]
+        _isPopulating = true;
+        try
         {
-            new EnumChoice<DockEdge>(DockEdge.Top, "上端 (Top)"),
-            new EnumChoice<DockEdge>(DockEdge.Bottom, "下端 (Bottom)"),
-            new EnumChoice<DockEdge>(DockEdge.Left, "左端 (Left)"),
-            new EnumChoice<DockEdge>(DockEdge.Right, "右端 (Right)")
-        };
-        EdgeCombo.DisplayMemberPath = nameof(EnumChoice<DockEdge>.Label);
-        EdgeCombo.SelectedIndex = Array.IndexOf(new[] { DockEdge.Top, DockEdge.Bottom, DockEdge.Left, DockEdge.Right }, _workingConfig.Edge);
+            EdgeCombo.ItemsSource = new[]
+            {
+                new EnumChoice<DockEdge>(DockEdge.Top, "上端 (Top)"),
+                new EnumChoice<DockEdge>(DockEdge.Bottom, "下端 (Bottom)"),
+                new EnumChoice<DockEdge>(DockEdge.Left, "左端 (Left)"),
+                new EnumChoice<DockEdge>(DockEdge.Right, "右端 (Right)")
+            };
+            EdgeCombo.DisplayMemberPath = nameof(EnumChoice<DockEdge>.Label);
+            EdgeCombo.SelectedIndex = Array.IndexOf(new[] { DockEdge.Top, DockEdge.Bottom, DockEdge.Left, DockEdge.Right }, _workingConfig.Edge);
 
-        Forms.Screen[] screens = Forms.Screen.AllScreens;
-        var monitorList = screens.Select((s, idx) =>
-            $"ディスプレイ {idx + 1}{(s.Primary ? " (メイン)" : "")} - {s.Bounds.Width}x{s.Bounds.Height}").ToList();
-        MonitorCombo.ItemsSource = monitorList;
-        MonitorCombo.SelectedIndex = Math.Clamp(_workingConfig.MonitorIndex, 0, Math.Max(0, monitorList.Count - 1));
+            Forms.Screen[] screens = Forms.Screen.AllScreens;
+            var monitorList = screens.Select((s, idx) =>
+                $"ディスプレイ {idx + 1}{(s.Primary ? " (メイン)" : "")} - {s.Bounds.Width}x{s.Bounds.Height}").ToList();
+            MonitorCombo.ItemsSource = monitorList;
+            MonitorCombo.SelectedIndex = Math.Clamp(_workingConfig.MonitorIndex, 0, Math.Max(0, monitorList.Count - 1));
 
-        ThemeCombo.ItemsSource = new[]
+            ThemeCombo.ItemsSource = new[]
+            {
+                new EnumChoice<DockTheme>(DockTheme.DarkGlass, "ダークグラス（Mac標準風）"),
+                new EnumChoice<DockTheme>(DockTheme.LightGlass, "ライトグラス（明るい半透明）")
+            };
+            ThemeCombo.DisplayMemberPath = nameof(EnumChoice<DockTheme>.Label);
+            ThemeCombo.SelectedIndex = _workingConfig.Theme == DockTheme.LightGlass ? 1 : 0;
+
+            ShowDelaySlider.Value = _workingConfig.ShowDelayMs;
+            HideDelaySlider.Value = _workingConfig.HideDelayMs;
+            IconSizeSlider.Value = _workingConfig.BaseIconSize;
+            MagSlider.Value = _workingConfig.MaxMagnification;
+            OpacitySlider.Value = _workingConfig.BackgroundOpacity;
+
+            AlwaysVisibleCheck.IsChecked = _workingConfig.AlwaysVisible;
+            FlickShowCheck.IsChecked = _workingConfig.EnableFlickShow;
+            ShowOnDesktopCheck.IsChecked = _workingConfig.ShowOnDesktop;
+            ExcludeCornersCheck.IsChecked = _workingConfig.ExcludeScreenCorners;
+            GlobalHotkeyCheck.IsChecked = _workingConfig.EnableGlobalHotkey;
+            ShowRecycleBinCheck.IsChecked = _workingConfig.ShowRecycleBin;
+            ShowRecentStackCheck.IsChecked = _workingConfig.ShowRecentStack;
+            MagCheck.IsChecked = _workingConfig.EnableMagnification;
+            StartupCheck.IsChecked = StartupService.IsEnabled();
+            ConfigPathText.Text = $"現在の設定ファイル: {_configService.ConfigPath}";
+            VersionLabel.Text = $"MacDockLauncher {UpdateCheckService.GetCurrentVersionDisplay()}";
+            RefreshUpdateBadge();
+
+            UpdateSliderLabels();
+            RefreshItemsList();
+        }
+        finally
         {
-            new EnumChoice<DockTheme>(DockTheme.DarkGlass, "ダークグラス（Mac標準風）"),
-            new EnumChoice<DockTheme>(DockTheme.LightGlass, "ライトグラス（明るい半透明）")
-        };
-        ThemeCombo.DisplayMemberPath = nameof(EnumChoice<DockTheme>.Label);
-        ThemeCombo.SelectedIndex = _workingConfig.Theme == DockTheme.LightGlass ? 1 : 0;
-
-        ShowDelaySlider.Value = _workingConfig.ShowDelayMs;
-        HideDelaySlider.Value = _workingConfig.HideDelayMs;
-        IconSizeSlider.Value = _workingConfig.BaseIconSize;
-        MagSlider.Value = _workingConfig.MaxMagnification;
-        OpacitySlider.Value = _workingConfig.BackgroundOpacity;
-
-        AlwaysVisibleCheck.IsChecked = _workingConfig.AlwaysVisible;
-        FlickShowCheck.IsChecked = _workingConfig.EnableFlickShow;
-        ShowOnDesktopCheck.IsChecked = _workingConfig.ShowOnDesktop;
-        ExcludeCornersCheck.IsChecked = _workingConfig.ExcludeScreenCorners;
-        GlobalHotkeyCheck.IsChecked = _workingConfig.EnableGlobalHotkey;
-        ShowRecentStackCheck.IsChecked = _workingConfig.ShowRecentStack;
-        MagCheck.IsChecked = _workingConfig.EnableMagnification;
-        StartupCheck.IsChecked = StartupService.IsEnabled();
-        ConfigPathText.Text = $"現在の設定ファイル: {_configService.ConfigPath}";
-
-        UpdateSliderLabels();
-        RefreshItemsList();
+            _isPopulating = false;
+        }
     }
 
     private void Slider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (!IsLoaded)
+        if (!IsLoaded || _isPopulating)
         {
             return;
         }
         UpdateSliderLabels();
+        bool visualOnly = ReferenceEquals(sender, OpacitySlider);
+        TriggerPreview(visualOnly);
+    }
+
+    private void PreviewSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isPopulating)
+        {
+            return;
+        }
+        bool visualOnly = ReferenceEquals(sender, ThemeCombo);
+        TriggerPreview(visualOnly);
+    }
+
+    private void TriggerPreview(bool visualOnly = false)
+    {
+        if (_isPopulating || _onPreview is null)
+        {
+            return;
+        }
+
+        SyncControlsToWorkingConfig();
+        _onPreview(CloneConfig(_workingConfig), visualOnly);
     }
 
     private void UpdateSliderLabels()
@@ -112,51 +155,141 @@ public partial class SettingsWindow : Window
 
     private void RefreshAddTargetCombo()
     {
-        string? prevId = (AddTargetCombo.SelectedItem as TargetChoice)?.GroupId;
         var choices = new List<TargetChoice> { new(null, "Dock本体（ルート）") };
         foreach (DockItem grp in _workingConfig.Items.Where(x => x.Type == DockItemType.Group))
         {
             choices.Add(new TargetChoice(grp.Id, $"📁 {grp.Title}"));
         }
 
-        AddTargetCombo.ItemsSource = choices;
-        AddTargetCombo.DisplayMemberPath = nameof(TargetChoice.Label);
+        SyncTargetCombo(TaskbarTargetCombo, choices);
+        SyncTargetCombo(StartupTargetCombo, choices);
+        SyncTargetCombo(AddTargetCombo, choices);
+    }
+
+    private static void SyncTargetCombo(ComboBox combo, List<TargetChoice> choices)
+    {
+        string? prevId = (combo.SelectedItem as TargetChoice)?.GroupId;
+        combo.ItemsSource = choices;
+        combo.DisplayMemberPath = nameof(TargetChoice.Label);
         int matchIdx = choices.FindIndex(c => c.GroupId == prevId);
-        AddTargetCombo.SelectedIndex = matchIdx >= 0 ? matchIdx : 0;
+        combo.SelectedIndex = matchIdx >= 0 ? matchIdx : 0;
     }
 
     private async void LoadInstalledAppsAsync()
     {
-        AppAddStatusText.Text = "インストール済みアプリをスキャン中...";
-        List<InstalledAppEntry> entries = await Task.Run(InstalledAppsService.GetInstalledApps);
-        _allInstalledApps = entries.Select(e => new InstalledAppRow(
+        TaskbarStatusText.Text = "タスクバーのピン留めアプリをスキャン中...";
+        StartupStatusText.Text = "スタートアップアプリをスキャン中...";
+        AppAddStatusText.Text = "スタートメニューのアプリをスキャン中...";
+
+        var (taskbarEntries, startupEntries, startMenuEntries) = await Task.Run(() => (
+            InstalledAppsService.GetTaskbarPinnedApps(),
+            InstalledAppsService.GetStartupApps(),
+            InstalledAppsService.GetStartMenuApps()
+        ));
+
+        _taskbarApps = ToRows(taskbarEntries);
+        _startupApps = ToRows(startupEntries);
+        _startMenuApps = ToRows(startMenuEntries);
+
+        ApplyTaskbarFilter();
+        ApplyStartupFilter();
+        ApplyAppFilter();
+
+        TaskbarStatusText.Text = $"{_taskbarApps.Count} 件のタスクバーアプリが見つかりました。";
+        StartupStatusText.Text = $"{_startupApps.Count} 件のスタートアップアプリが見つかりました。";
+        AppAddStatusText.Text = $"{_startMenuApps.Count} 件のアプリが見つかりました。";
+    }
+
+    private static List<InstalledAppRow> ToRows(List<InstalledAppEntry> entries)
+        => entries.Select(e => new InstalledAppRow(
             e,
             IconExtractor.GetIcon(new DockItem { Type = DockItemType.App, Title = e.Title, TargetPath = e.ShortcutPath })
         )).ToList();
 
-        ApplyAppFilter();
-        AppAddStatusText.Text = $"{_allInstalledApps.Count} 件のアプリが見つかりました。";
-    }
+    private void ApplyTaskbarFilter()
+        => TaskbarAppsListBox.ItemsSource = FilterRows(_taskbarApps, TaskbarSearchBox.Text);
+
+    private void ApplyStartupFilter()
+        => StartupAppsListBox.ItemsSource = FilterRows(_startupApps, StartupSearchBox.Text);
 
     private void ApplyAppFilter()
+        => InstalledAppsListBox.ItemsSource = FilterRows(_startMenuApps, AppSearchBox.Text);
+
+    private static List<InstalledAppRow> FilterRows(List<InstalledAppRow> source, string? rawQuery)
     {
-        string q = (AppSearchBox.Text ?? string.Empty).Trim();
+        string q = (rawQuery ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(q))
         {
-            InstalledAppsListBox.ItemsSource = _allInstalledApps;
+            return source;
         }
-        else
-        {
-            InstalledAppsListBox.ItemsSource = _allInstalledApps
-                .Where(a => a.Entry.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                            a.Entry.Category.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
+
+        return source
+            .Where(a => a.Entry.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        a.Entry.Category.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
+
+    private void TaskbarSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyTaskbarFilter();
+
+    private void StartupSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyStartupFilter();
 
     private void AppSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyAppFilter();
 
     private void RescanAppsBtn_Click(object sender, RoutedEventArgs e) => LoadInstalledAppsAsync();
+
+    private void BulkAddTaskbarBtn_Click(object sender, RoutedEventArgs e)
+        => BulkAddEntries(_taskbarApps.Select(a => a.Entry).ToList(), TaskbarTargetCombo, TaskbarStatusText, "タスクバー");
+
+    private void BulkAddStartupBtn_Click(object sender, RoutedEventArgs e)
+        => BulkAddEntries(_startupApps.Select(a => a.Entry).ToList(), StartupTargetCombo, StartupStatusText, "スタートアップ");
+
+    private void BulkAddEntries(List<InstalledAppEntry> entries, ComboBox targetCombo, TextBlock statusText, string sourceLabel)
+    {
+        if (entries.Count == 0)
+        {
+            statusText.Text = $"{sourceLabel}に登録されているアプリが見つかりませんでした。";
+            return;
+        }
+
+        var target = targetCombo.SelectedItem as TargetChoice;
+        DockItem? targetGroup = target?.GroupId is not null
+            ? _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group)
+            : null;
+        List<DockItem> destList = targetGroup?.Children ?? _workingConfig.Items;
+
+        int added = 0;
+        foreach (InstalledAppEntry entry in entries)
+        {
+            bool exists = destList.Any(x =>
+                x.Type == DockItemType.App &&
+                (x.TargetPath.Equals(entry.ShortcutPath, StringComparison.OrdinalIgnoreCase) ||
+                 x.Title.Equals(entry.Title, StringComparison.OrdinalIgnoreCase)));
+            if (exists)
+            {
+                continue;
+            }
+
+            destList.Add(new DockItem
+            {
+                Type = DockItemType.App,
+                Title = entry.Title,
+                TargetPath = entry.ShortcutPath
+            });
+            added++;
+        }
+
+        if (added > 0)
+        {
+            RefreshItemsList();
+            TriggerPreview();
+            string destLabel = targetGroup is not null ? $"「📁 {targetGroup.Title}」" : "Dock本体";
+            statusText.Text = $"✅ {sourceLabel}から {added} 件を{destLabel}へプレビュー追加しました（「適用して閉じる」で保存）";
+        }
+        else
+        {
+            statusText.Text = $"{sourceLabel}のアプリはすでにすべて登録済みです。";
+        }
+    }
 
     private void QuickAddAppBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -166,9 +299,9 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void InstalledAppsListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    private void AppListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (InstalledAppsListBox.SelectedItem is InstalledAppRow row)
+        if (sender is ListBox lb && lb.SelectedItem is InstalledAppRow row)
         {
             AddInstalledAppToTarget(row.Entry);
         }
@@ -176,6 +309,13 @@ public partial class SettingsWindow : Window
 
     private void AddInstalledAppToTarget(InstalledAppEntry entry)
     {
+        (ComboBox targetCombo, TextBlock statusText) = entry.Source switch
+        {
+            AppSourceKind.TaskbarPinned => (TaskbarTargetCombo, TaskbarStatusText),
+            AppSourceKind.Startup => (StartupTargetCombo, StartupStatusText),
+            _ => (AddTargetCombo, AppAddStatusText)
+        };
+
         var newItem = new DockItem
         {
             Type = DockItemType.App,
@@ -183,7 +323,7 @@ public partial class SettingsWindow : Window
             TargetPath = entry.ShortcutPath
         };
 
-        var target = AddTargetCombo.SelectedItem as TargetChoice;
+        var target = targetCombo.SelectedItem as TargetChoice;
         if (target?.GroupId is not null)
         {
             DockItem? grp = _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group);
@@ -191,14 +331,16 @@ public partial class SettingsWindow : Window
             {
                 grp.Children.Add(newItem);
                 RefreshItemsList();
-                AppAddStatusText.Text = $"✅ 「{entry.Title}」を「📁 {grp.Title}」に追加しました（「適用して閉じる」で反映）";
+                TriggerPreview();
+                statusText.Text = $"✅ 「{entry.Title}」を「📁 {grp.Title}」へプレビュー追加しました（「適用して閉じる」で保存）";
                 return;
             }
         }
 
         _workingConfig.Items.Add(newItem);
         RefreshItemsList(_workingConfig.Items.Count - 1);
-        AppAddStatusText.Text = $"✅ 「{entry.Title}」をDock本体に追加しました（「適用して閉じる」で反映）";
+        TriggerPreview();
+        statusText.Text = $"✅ 「{entry.Title}」をDock本体へプレビュー追加しました（「適用して閉じる」で保存）";
     }
 
     private void LoadPresetBtn_Click(object sender, RoutedEventArgs e)
@@ -218,7 +360,34 @@ public partial class SettingsWindow : Window
         _workingConfig.Items = DefaultPresetService.BuildStandardItems();
         IconExtractor.ClearCache();
         RefreshItemsList();
-        MessageBox.Show(this, "Windows便利ツール プリセットを読み込みました。「適用して閉じる」でDockへ反映されます。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
+        TriggerPreview();
+        MessageBox.Show(this, "Windows便利ツール プリセットを読み込みました（プレビュー反映済み。「適用して閉じる」で保存されます）。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void RefreshUpdateBadge()
+    {
+        UpdateCheckResult? result = UpdateCheckService.LatestCachedResult;
+        if (result is { HasUpdate: true })
+        {
+            UpdateBadgeText.Text = $"✨ 新バージョン v{result.LatestVersion} あり (GitHub)";
+            UpdateBadgeText.Visibility = Visibility.Visible;
+            var blink = new System.Windows.Media.Animation.DoubleAnimation(1.0, 0.28, TimeSpan.FromMilliseconds(800))
+            {
+                AutoReverse = true,
+                RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever
+            };
+            UpdateBadgeText.BeginAnimation(OpacityProperty, blink);
+        }
+        else
+        {
+            UpdateBadgeText.Visibility = Visibility.Collapsed;
+            UpdateBadgeText.BeginAnimation(OpacityProperty, null);
+        }
+    }
+
+    private void UpdateBadgeText_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        UpdateCheckService.OpenGitHubPage(UpdateCheckService.LatestCachedResult?.TargetUrl);
     }
 
     /// <summary>
@@ -275,10 +444,11 @@ public partial class SettingsWindow : Window
         int added = DefaultPresetService.AppendInternalHospitalItems(_workingConfig.Items);
         IconExtractor.ClearCache();
         RefreshItemsList();
+        TriggerPreview();
         MessageBox.Show(
             this,
             added > 0
-                ? $"院内専用ツール（{added} 項目）を追加しました。「適用して閉じる」でDockへ反映されます。"
+                ? $"院内専用ツール（{added} 項目）を追加しました（プレビュー反映済み。「適用して閉じる」で保存されます）。"
                 : "院内専用ツールはすでに登録済みです。",
             "完了",
             MessageBoxButton.OK,
@@ -292,6 +462,7 @@ public partial class SettingsWindow : Window
         {
             _workingConfig.Items.Add(dlg.ResultItem);
             RefreshItemsList(_workingConfig.Items.Count - 1);
+            TriggerPreview();
         }
     }
 
@@ -302,6 +473,7 @@ public partial class SettingsWindow : Window
         {
             _workingConfig.Items.Add(dlg.ResultItem);
             RefreshItemsList(_workingConfig.Items.Count - 1);
+            TriggerPreview();
         }
     }
 
@@ -309,12 +481,14 @@ public partial class SettingsWindow : Window
     {
         _workingConfig.Items.Add(new DockItem { Type = DockItemType.Separator, Title = "区切り線" });
         RefreshItemsList(_workingConfig.Items.Count - 1);
+        TriggerPreview();
     }
 
     private void AddGroupBtn_Click(object sender, RoutedEventArgs e)
     {
         _workingConfig.Items.Add(new DockItem { Type = DockItemType.Group, Title = "新しいグループ" });
         RefreshItemsList(_workingConfig.Items.Count - 1);
+        TriggerPreview();
     }
 
     private void EditItemBtn_Click(object sender, RoutedEventArgs e)
@@ -337,6 +511,7 @@ public partial class SettingsWindow : Window
             _workingConfig.Items[idx] = dlg.ResultItem;
             IconExtractor.ClearCache();
             RefreshItemsList(idx);
+            TriggerPreview();
         }
     }
 
@@ -350,6 +525,7 @@ public partial class SettingsWindow : Window
 
         (_workingConfig.Items[idx - 1], _workingConfig.Items[idx]) = (_workingConfig.Items[idx], _workingConfig.Items[idx - 1]);
         RefreshItemsList(idx - 1);
+        TriggerPreview();
     }
 
     private void MoveDownBtn_Click(object sender, RoutedEventArgs e)
@@ -362,6 +538,7 @@ public partial class SettingsWindow : Window
 
         (_workingConfig.Items[idx + 1], _workingConfig.Items[idx]) = (_workingConfig.Items[idx], _workingConfig.Items[idx + 1]);
         RefreshItemsList(idx + 1);
+        TriggerPreview();
     }
 
     private void DeleteItemBtn_Click(object sender, RoutedEventArgs e)
@@ -374,6 +551,7 @@ public partial class SettingsWindow : Window
 
         _workingConfig.Items.RemoveAt(idx);
         RefreshItemsList(Math.Min(idx, _workingConfig.Items.Count - 1));
+        TriggerPreview();
     }
 
     private void ExportBtn_Click(object sender, RoutedEventArgs e)
@@ -407,7 +585,8 @@ public partial class SettingsWindow : Window
                 CopyConfigValues(imported, _workingConfig);
                 IconExtractor.ClearCache();
                 PopulateControls();
-                MessageBox.Show(this, "設定を読み込みました。「適用して閉じる」で反映されます。", "インポート完了", MessageBoxButton.OK, MessageBoxImage.Information);
+                TriggerPreview();
+                MessageBox.Show(this, "設定を読み込みました（プレビュー反映済み。「適用して閉じる」で保存されます）。", "インポート完了", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
@@ -464,6 +643,7 @@ public partial class SettingsWindow : Window
         _workingConfig.ShowOnDesktop = ShowOnDesktopCheck.IsChecked == true;
         _workingConfig.ExcludeScreenCorners = ExcludeCornersCheck.IsChecked == true;
         _workingConfig.EnableGlobalHotkey = GlobalHotkeyCheck.IsChecked == true;
+        _workingConfig.ShowRecycleBin = ShowRecycleBinCheck.IsChecked == true;
         _workingConfig.ShowRecentStack = ShowRecentStackCheck.IsChecked == true;
         _workingConfig.EnableMagnification = MagCheck.IsChecked == true;
     }
@@ -489,6 +669,7 @@ public partial class SettingsWindow : Window
         dst.ShowOnDesktop = src.ShowOnDesktop;
         dst.ExcludeScreenCorners = src.ExcludeScreenCorners;
         dst.EnableGlobalHotkey = src.EnableGlobalHotkey;
+        dst.ShowRecycleBin = src.ShowRecycleBin;
         dst.ShowRecentStack = src.ShowRecentStack;
         dst.RecentMaxCount = src.RecentMaxCount;
         dst.Theme = src.Theme;

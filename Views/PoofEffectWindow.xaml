@@ -1,0 +1,15 @@
+<Window x:Class="MacDockLauncher.Views.PoofEffectWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        IsHitTestVisible="False"
+        ResizeMode="NoResize"
+        Width="136"
+        Height="136">
+    <Canvas x:Name="PoofCanvas" Width="136" Height="136"/>
+</Window>

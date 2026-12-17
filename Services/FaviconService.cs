@@ -154,6 +154,74 @@ public static partial class FaviconService
         return false;
     }
 
+    public static async Task<string?> FetchPageTitleAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return null;
+        }
+
+        try
+        {
+            using HttpResponseMessage resp = await Http.GetAsync(uri).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            string html = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (html.Length > 100_000)
+            {
+                html = html[..100_000];
+            }
+
+            return ExtractTitleFromHtml(html);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string? ExtractTitleFromHtml(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return null;
+        }
+
+        string? raw = null;
+        Match titleMatch = TitleTagRegex().Match(html);
+        if (titleMatch.Success)
+        {
+            raw = titleMatch.Groups[1].Value;
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            Match ogMatch = OgTitleRegex().Match(html);
+            if (ogMatch.Success)
+            {
+                raw = ogMatch.Groups[1].Success ? ogMatch.Groups[1].Value : ogMatch.Groups[2].Value;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        string decoded = WebUtility.HtmlDecode(raw);
+        string normalized = WhitespaceRegex().Replace(decoded, " ").Trim();
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return null;
+        }
+
+        return normalized.Length > 80 ? normalized[..80].TrimEnd() + "…" : normalized;
+    }
+
     public static Uri? ExtractIconHrefFromHtml(string html, Uri baseUri)
     {
         if (string.IsNullOrWhiteSpace(html))
@@ -267,5 +335,14 @@ public static partial class FaviconService
 
     [GeneratedRegex(@"href\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase)]
     private static partial Regex HrefRegex();
+
+    [GeneratedRegex(@"<title\b[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex TitleTagRegex();
+
+    [GeneratedRegex(@"<meta\b[^>]*(?:property\s*=\s*[""']og:title[""'][^>]*content\s*=\s*[""']([^""']+)[""']|content\s*=\s*[""']([^""']+)[""'][^>]*property\s*=\s*[""']og:title[""'])", RegexOptions.IgnoreCase)]
+    private static partial Regex OgTitleRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRegex();
 }
 

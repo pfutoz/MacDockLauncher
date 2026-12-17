@@ -60,6 +60,8 @@ public sealed class DockConfig
     public DockTheme Theme { get; set; } = DockTheme.DarkGlass;
     /// <summary>背景の透け具合（0.25〜0.98の範囲で調整できるで）</summary>
     public double BackgroundOpacity { get; set; } = 0.72;
+    /// <summary>Dockの端に「ごみ箱」（Windows標準と同じ機能）を表示するかどうか</summary>
+    public bool ShowRecycleBin { get; set; } = true;
     /// <summary>Dockの端に「最近使ったファイル・サーバー」スタックを置くかどうか</summary>
     public bool ShowRecentStack { get; set; } = true;
     /// <summary>最近使った項目ウィンドウの1カテゴリあたり最大表示件数やで</summary>

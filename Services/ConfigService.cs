@@ -102,6 +102,7 @@ public sealed class ConfigService
             AlwaysVisible = false,
             Theme = DockTheme.DarkGlass,
             BackgroundOpacity = 0.75,
+            ShowRecycleBin = true,
             ShowRecentStack = true,
             RecentMaxCount = 12,
             Items = DefaultPresetService.BuildDefaultItems()
