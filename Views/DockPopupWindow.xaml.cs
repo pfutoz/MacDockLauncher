@@ -217,6 +217,9 @@ public partial class DockPopupWindow : Window
             Margin = new Thickness(3),
             CornerRadius = new CornerRadius(10),
             Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            AllowDrop = true,
             Cursor = Cursors.Hand,
             ToolTip = $"{child.Title}\n{child.TargetPath}",
             Child = stack
@@ -224,6 +227,65 @@ public partial class DockPopupWindow : Window
 
         card.MouseEnter += (_, _) => card.Background = HoverCardBrush;
         card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+        card.DragOver += (_, e) =>
+        {
+            if (_groupItem is not null && e.Data.GetDataPresent(ExtractFromGroupFormat))
+            {
+                string? payload = e.Data.GetData(ExtractFromGroupFormat) as string;
+                string[] parts = (payload ?? string.Empty).Split('|');
+                if (parts.Length == 2 && parts[0] == _groupItem.Id && parts[1] != child.Id)
+                {
+                    Point pt = e.GetPosition(card);
+                    bool insertAfter = card.ActualWidth > 0 && pt.X >= card.ActualWidth / 2.0;
+                    card.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                    card.BorderThickness = insertAfter ? new Thickness(0, 0, 3.5, 0) : new Thickness(3.5, 0, 0, 0);
+                    e.Effects = DragDropEffects.Move;
+                    e.Handled = true;
+                    return;
+                }
+            }
+        };
+        card.DragLeave += (_, _) =>
+        {
+            card.BorderBrush = Brushes.Transparent;
+            card.BorderThickness = new Thickness(0);
+        };
+        card.Drop += (_, e) =>
+        {
+            card.BorderBrush = Brushes.Transparent;
+            card.BorderThickness = new Thickness(0);
+            if (_groupItem is null || !e.Data.GetDataPresent(ExtractFromGroupFormat))
+            {
+                return;
+            }
+
+            string? payload = e.Data.GetData(ExtractFromGroupFormat) as string;
+            string[] parts = (payload ?? string.Empty).Split('|');
+            if (parts.Length == 2 && parts[0] == _groupItem.Id && parts[1] != child.Id)
+            {
+                DockItem? moved = _groupItem.Children.FirstOrDefault(c => c.Id == parts[1]);
+                if (moved is not null)
+                {
+                    Point pt = e.GetPosition(card);
+                    bool insertAfter = card.ActualWidth > 0 && pt.X >= card.ActualWidth / 2.0;
+                    _groupItem.Children.Remove(moved);
+                    int targetIdx = _groupItem.Children.IndexOf(child);
+                    if (targetIdx < 0)
+                    {
+                        _groupItem.Children.Add(moved);
+                    }
+                    else
+                    {
+                        int insertIdx = Math.Clamp(insertAfter ? targetIdx + 1 : targetIdx, 0, _groupItem.Children.Count);
+                        _groupItem.Children.Insert(insertIdx, moved);
+                    }
+                    _onConfigMutated();
+                    RefreshGroupBody();
+                    e.Effects = DragDropEffects.Move;
+                    e.Handled = true;
+                }
+            }
+        };
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
             _childDragStart = e.GetPosition(this);
@@ -306,6 +368,62 @@ public partial class DockPopupWindow : Window
         var editMi = new MenuItem { Header = "編集..." };
         editMi.Click += (_, _) => EditChildItem(child);
         menu.Items.Add(editMi);
+
+        if (_groupItem is not null && _groupItem.Children.Count > 1)
+        {
+            int curIdx = _groupItem.Children.IndexOf(child);
+            var movePrevMi = new MenuItem { Header = "← 前へ移動", IsEnabled = curIdx > 0 };
+            movePrevMi.Click += (_, _) =>
+            {
+                int idx = _groupItem.Children.IndexOf(child);
+                if (idx > 0)
+                {
+                    (_groupItem.Children[idx - 1], _groupItem.Children[idx]) = (_groupItem.Children[idx], _groupItem.Children[idx - 1]);
+                    _onConfigMutated();
+                    RefreshGroupBody();
+                }
+            };
+            menu.Items.Add(movePrevMi);
+
+            var moveNextMi = new MenuItem { Header = "→ 後ろへ移動", IsEnabled = curIdx >= 0 && curIdx < _groupItem.Children.Count - 1 };
+            moveNextMi.Click += (_, _) =>
+            {
+                int idx = _groupItem.Children.IndexOf(child);
+                if (idx >= 0 && idx < _groupItem.Children.Count - 1)
+                {
+                    (_groupItem.Children[idx + 1], _groupItem.Children[idx]) = (_groupItem.Children[idx], _groupItem.Children[idx + 1]);
+                    _onConfigMutated();
+                    RefreshGroupBody();
+                }
+            };
+            menu.Items.Add(moveNextMi);
+        }
+
+        // 別のグループへ移動サブメニュー
+        if (_groupItem is not null)
+        {
+            List<DockItem> otherGroups = _config.Items
+                .Where(x => x.Type == DockItemType.Group && x.Id != _groupItem.Id)
+                .ToList();
+            if (otherGroups.Count > 0)
+            {
+                var moveOtherGrp = new MenuItem { Header = "📁 別のグループへ移動" };
+                foreach (DockItem dstGrp in otherGroups)
+                {
+                    DockItem capturedDst = dstGrp;
+                    var opt = new MenuItem { Header = $"📁 {dstGrp.Title}" };
+                    opt.Click += (_, _) =>
+                    {
+                        _groupItem.Children.Remove(child);
+                        capturedDst.Children.Add(child);
+                        _onConfigMutated();
+                        RefreshGroupBody();
+                    };
+                    moveOtherGrp.Items.Add(opt);
+                }
+                menu.Items.Add(moveOtherGrp);
+            }
+        }
 
         var moveOutMi = new MenuItem { Header = "グループから出してDockへ置く" };
         moveOutMi.Click += (_, _) =>

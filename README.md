@@ -5,7 +5,7 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64bit)-0284c7)
 ![Framework](https://img.shields.io/badge/.NET-10.0%20WPF%20(Self--Contained)-1e3a8a)
-![Version](https://img.shields.io/badge/Version-1.5.2-15803d)
+![Version](https://img.shields.io/badge/Version-1.5.3-15803d)
 
 <p align="center">
   <img src="docs/hero_preview.jpg" alt="MacDockLauncher Preview" width="100%">
@@ -66,7 +66,7 @@
 ### ステップ 2：ZIP を「すべて展開」してセットアップを起動する
 1. ダウンロードした `MacDockLauncher_Setup.zip` を **右クリック →「すべて展開...」→「展開」** をクリックします。
    （※ZIP の中から直接開かず、必ずフォルダへすべて展開してください）
-2. 展開されたフォルダの中にある **`MacDockLauncher_Setup.exe`** をダブルクリックします。
+2. 展開されたフォルダの中にある **`インストール開始.bat`** をダブルクリックします（DLL 類は `app` フォルダ内に整理されています）。
 
 > [!TIP]
 > **Windows の青い警告画面（Windows によって PC が保護されました）が出た場合**  

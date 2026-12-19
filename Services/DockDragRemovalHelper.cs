@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace MacDockLauncher.Services;
 
@@ -47,4 +48,26 @@ public static class DockDragRemovalHelper
 
     public static bool ShouldRemoveOnDrop(double distanceDip, double thresholdDip = DefaultRemoveThresholdDip)
         => distanceDip >= thresholdDip;
+
+    /// <summary>
+    /// 外部ファイル／URL を Dock 余白へドロップした座標（主軸位置）から、
+    /// 最も自然な挿入インデックス（0 .. itemRestCenters.Count）を算出します。
+    /// </summary>
+    public static int FindInsertionIndex(double dropAxisPos, IReadOnlyList<double> itemRestCenters)
+    {
+        if (itemRestCenters is null || itemRestCenters.Count == 0)
+        {
+            return 0;
+        }
+
+        for (int i = 0; i < itemRestCenters.Count; i++)
+        {
+            if (dropAxisPos < itemRestCenters[i])
+            {
+                return i;
+            }
+        }
+
+        return itemRestCenters.Count;
+    }
 }

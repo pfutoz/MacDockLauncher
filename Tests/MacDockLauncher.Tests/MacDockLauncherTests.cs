@@ -341,6 +341,17 @@ public class DockDragRemovalHelperTests
         Assert.Equal(110.0, far, precision: 3);
         Assert.True(DockDragRemovalHelper.ShouldRemoveOnDrop(far));
     }
+
+    [Fact]
+    public void FindInsertionIndex_ReturnsNearestSlotIndexForExternalDrop()
+    {
+        double[] centers = { 30.0, 90.0, 150.0, 210.0 };
+
+        Assert.Equal(0, DockDragRemovalHelper.FindInsertionIndex(10.0, centers));
+        Assert.Equal(1, DockDragRemovalHelper.FindInsertionIndex(55.0, centers));
+        Assert.Equal(2, DockDragRemovalHelper.FindInsertionIndex(120.0, centers));
+        Assert.Equal(4, DockDragRemovalHelper.FindInsertionIndex(260.0, centers));
+    }
 }
 
 public class RecycleBinServiceTests

@@ -40,27 +40,6 @@
             <Border.Effect>
                 <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.35" Color="#000000"/>
             </Border.Effect>
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Bottom"
-                        Margin="0,0,8,2">
-                <TextBlock x:Name="DockSettingsGear"
-                           Text="⚙"
-                           FontSize="10.5"
-                           Margin="0,0,5,0"
-                           VerticalAlignment="Center"
-                           Cursor="Hand"
-                           ToolTip="Dockの設定を開く"
-                           MouseLeftButtonUp="DockSettingsGear_MouseLeftButtonUp"/>
-                <TextBlock x:Name="DockVersionText"
-                           Text="v1.5.2"
-                           FontSize="9"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center"
-                           Cursor="Hand"
-                           ToolTip="クリックして GitHub を開く"
-                           MouseLeftButtonUp="DockVersionText_MouseLeftButtonUp"/>
-            </StackPanel>
         </Border>
 
         <!-- 層2: クリップなしのアイコン前景層（ScrollViewerの強制クリップを排除し、拡大アイコンがバー外へ完全に飛び出す） -->
@@ -74,5 +53,40 @@
                 <TranslateTransform x:Name="ScrollOffsetTransform" X="0" Y="0"/>
             </StackPanel.RenderTransform>
         </StackPanel>
+
+        <!-- 層3: 拡大アイコンより前面の右上オーバーレイ（設定ボタン⚙とバージョン表示が常に1クリックで押せる） -->
+        <Grid x:Name="DockCornerOverlay"
+              Panel.ZIndex="20"
+              Background="{x:Null}"
+              RenderTransformOrigin="0.5,0.5">
+            <Grid.RenderTransform>
+                <ScaleTransform x:Name="DockOverlayScale" ScaleX="1" ScaleY="1"/>
+            </Grid.RenderTransform>
+            <Border HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,3,8,0"
+                    Padding="4,1,4,1"
+                    CornerRadius="6"
+                    Background="#01000000">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="DockSettingsGear"
+                               Text="⚙"
+                               FontSize="11.5"
+                               Margin="0,0,5,0"
+                               VerticalAlignment="Center"
+                               Cursor="Hand"
+                               ToolTip="Dockの設定を開く"
+                               MouseLeftButtonUp="DockSettingsGear_MouseLeftButtonUp"/>
+                    <TextBlock x:Name="DockVersionText"
+                               Text="v1.5.3"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Cursor="Hand"
+                               ToolTip="クリックして GitHub を開く"
+                               MouseLeftButtonUp="DockVersionText_MouseLeftButtonUp"/>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

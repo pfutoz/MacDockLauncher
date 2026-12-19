@@ -89,6 +89,7 @@ public partial class DockWindow : Window
     private DragRemoveBadgeWindow? _dragRemoveBadge;
     private bool _dragShouldRemoveOnDrop;
     private bool _dragWasCancelled;
+    private bool _internalDragHandledByDock;
     private Drawing.Point _lastDragCursorPhysical;
     private string _updateTargetUrl = UpdateCheckService.RepoUrl;
     private bool _hasUpdateAvailable;
@@ -464,6 +465,8 @@ public partial class DockWindow : Window
             case DockEdge.Top:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Center;
                 DockBorder.VerticalAlignment = VerticalAlignment.Top;
+                DockCornerOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+                DockCornerOverlay.VerticalAlignment = VerticalAlignment.Top;
                 ItemsPanel.HorizontalAlignment = HorizontalAlignment.Center;
                 ItemsPanel.VerticalAlignment = VerticalAlignment.Top;
                 ItemsPanel.Margin = new Thickness(0, iconInsetFromEdge, 0, 0);
@@ -471,6 +474,8 @@ public partial class DockWindow : Window
             case DockEdge.Bottom:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Center;
                 DockBorder.VerticalAlignment = VerticalAlignment.Bottom;
+                DockCornerOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+                DockCornerOverlay.VerticalAlignment = VerticalAlignment.Bottom;
                 ItemsPanel.HorizontalAlignment = HorizontalAlignment.Center;
                 ItemsPanel.VerticalAlignment = VerticalAlignment.Bottom;
                 ItemsPanel.Margin = new Thickness(0, 0, 0, iconInsetFromEdge);
@@ -478,6 +483,8 @@ public partial class DockWindow : Window
             case DockEdge.Left:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Left;
                 DockBorder.VerticalAlignment = VerticalAlignment.Center;
+                DockCornerOverlay.HorizontalAlignment = HorizontalAlignment.Left;
+                DockCornerOverlay.VerticalAlignment = VerticalAlignment.Center;
                 ItemsPanel.HorizontalAlignment = HorizontalAlignment.Left;
                 ItemsPanel.VerticalAlignment = VerticalAlignment.Center;
                 ItemsPanel.Margin = new Thickness(iconInsetFromEdge, 0, 0, 0);
@@ -485,6 +492,8 @@ public partial class DockWindow : Window
             case DockEdge.Right:
                 DockBorder.HorizontalAlignment = HorizontalAlignment.Right;
                 DockBorder.VerticalAlignment = VerticalAlignment.Center;
+                DockCornerOverlay.HorizontalAlignment = HorizontalAlignment.Right;
+                DockCornerOverlay.VerticalAlignment = VerticalAlignment.Center;
                 ItemsPanel.HorizontalAlignment = HorizontalAlignment.Right;
                 ItemsPanel.VerticalAlignment = VerticalAlignment.Center;
                 ItemsPanel.Margin = new Thickness(0, 0, iconInsetFromEdge, 0);
@@ -514,16 +523,22 @@ public partial class DockWindow : Window
 
         DockBarScale.ScaleX = 1.0;
         DockBarScale.ScaleY = 1.0;
+        DockOverlayScale.ScaleX = 1.0;
+        DockOverlayScale.ScaleY = 1.0;
 
         if (isHorizontal)
         {
             DockBorder.Width = _restBarLength;
             DockBorder.Height = _barThickness;
+            DockCornerOverlay.Width = _restBarLength;
+            DockCornerOverlay.Height = _barThickness;
         }
         else
         {
             DockBorder.Width = _barThickness;
             DockBorder.Height = _restBarLength;
+            DockCornerOverlay.Width = _barThickness;
+            DockCornerOverlay.Height = _restBarLength;
         }
 
         // 拡大時にアイコンがバーの外側へ完全に飛び出せる十分な固定透明キャンバスを確保
@@ -620,6 +635,7 @@ public partial class DockWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
 
+        container.ContextMenu = BuildRecentStackContextMenu(container);
         container.MouseEnter += (_, _) => ScheduleHoverStackOpen("__RECENT_STACK__", () => OpenRecentHoverStack(container));
         container.MouseLeave += (_, _) => ScheduleHoverStackClose();
         container.MouseLeftButtonUp += (_, _) =>
@@ -628,6 +644,38 @@ public partial class DockWindow : Window
             OpenRecentPopup(container);
         };
         return new DockSlot(dummyItem, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
+    }
+
+    private ContextMenu BuildRecentStackContextMenu(FrameworkElement anchor)
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
+
+        var openRecent = new MenuItem { Header = "🕒 最近使った項目を開く" };
+        openRecent.Click += (_, _) =>
+        {
+            CloseHoverStackImmediate();
+            OpenRecentPopup(anchor);
+        };
+        menu.Items.Add(openRecent);
+
+        menu.Items.Add(new Separator());
+
+        var hideRecent = new MenuItem { Header = "👁️ Dockから履歴アイコンを非表示" };
+        hideRecent.Click += (_, _) =>
+        {
+            CloseHoverStackImmediate();
+            _config.ShowRecentStack = false;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(hideRecent);
+
+        var openSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+        openSettings.Click += (_, _) => _openSettingsAction();
+        menu.Items.Add(openSettings);
+
+        return menu;
     }
 
     private DockSlot CreateRecycleBinSlot(bool isHorizontal)
@@ -709,6 +757,7 @@ public partial class DockWindow : Window
             container.Background = Brushes.Transparent;
             if (e.Data.GetDataPresent(ReorderFormat))
             {
+                _internalDragHandledByDock = true;
                 string? sourceId = e.Data.GetData(ReorderFormat) as string;
                 DockItem? removed = string.IsNullOrEmpty(sourceId)
                     ? null
@@ -1346,6 +1395,7 @@ public partial class DockWindow : Window
             _edgeMonitor.IsPaused = true;
             _dragShouldRemoveOnDrop = false;
             _dragWasCancelled = false;
+            _internalDragHandledByDock = false;
             _dragSourceBorder = sender as Border;
             if (_dragSourceBorder is not null)
             {
@@ -1358,11 +1408,10 @@ public partial class DockWindow : Window
             QueryContinueDragEventHandler queryHandler = (_, args) => OnInternalDragQueryContinue(args);
             DragDrop.AddQueryContinueDragHandler(dragSource, queryHandler);
 
-            DragDropEffects dragResult = DragDropEffects.None;
             try
             {
                 var data = new DataObject(ReorderFormat, draggedItem.Id);
-                dragResult = DragDrop.DoDragDrop(dragSource, data, DragDropEffects.Move);
+                _ = DragDrop.DoDragDrop(dragSource, data, DragDropEffects.Move);
             }
             finally
             {
@@ -1379,14 +1428,17 @@ public partial class DockWindow : Window
                 _edgeMonitor.IsPaused = _isPreviewMode;
             }
 
-            // 並び替え・グループ化されず、かつDockからしきい距離（90 DIP）以上離れた場所で離されたら「ポフッ」と登録削除！
-            if (dragResult == DragDropEffects.None &&
+            // 離した瞬間の最終座標でも距離を再評価（下に他アプリがあって DragDropEffects が返った場合でも確実に削除！）
+            Drawing.Point finalCursor = ScreenEdgeMonitor.GetCursorPhysicalPosition();
+            bool farEnoughAtRelease = _dragShouldRemoveOnDrop || IsPhysicalCursorFarFromDock(finalCursor);
+
+            if (!_internalDragHandledByDock &&
                 !_dragWasCancelled &&
-                _dragShouldRemoveOnDrop &&
+                farEnoughAtRelease &&
                 _config.Items.Contains(draggedItem))
             {
                 _config.Items.Remove(draggedItem);
-                PoofEffectWindow.PlayAtScreenPoint(_lastDragCursorPhysical.X, _lastDragCursorPhysical.Y);
+                PoofEffectWindow.PlayAtScreenPoint(finalCursor.X, finalCursor.Y);
                 SaveAndRefresh();
             }
         }
@@ -1394,7 +1446,7 @@ public partial class DockWindow : Window
 
     private void OnInternalDragQueryContinue(QueryContinueDragEventArgs e)
     {
-        if (e.EscapePressed || e.Action == DragAction.Cancel)
+        if (e.EscapePressed || e.KeyStates.HasFlag(DragDropKeyStates.RightMouseButton))
         {
             _dragWasCancelled = true;
             _dragShouldRemoveOnDrop = false;
@@ -1405,6 +1457,20 @@ public partial class DockWindow : Window
         Drawing.Point cursorPhys = ScreenEdgeMonitor.GetCursorPhysicalPosition();
         _lastDragCursorPhysical = cursorPhys;
 
+        _dragShouldRemoveOnDrop = IsPhysicalCursorFarFromDock(cursorPhys);
+        if (_dragShouldRemoveOnDrop)
+        {
+            _dragRemoveBadge ??= new DragRemoveBadgeWindow();
+            _dragRemoveBadge.MoveNearPhysicalCursor(cursorPhys.X, cursorPhys.Y);
+        }
+        else
+        {
+            HideDragRemoveBadge();
+        }
+    }
+
+    private bool IsPhysicalCursorFarFromDock(Drawing.Point cursorPhys)
+    {
         Drawing.Rectangle dockPhys = GetDockPhysicalBounds();
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
         double sx = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
@@ -1418,16 +1484,7 @@ public partial class DockWindow : Window
             dockPhys.Right / sx,
             dockPhys.Bottom / sy);
 
-        _dragShouldRemoveOnDrop = DockDragRemovalHelper.ShouldRemoveOnDrop(distDip);
-        if (_dragShouldRemoveOnDrop)
-        {
-            _dragRemoveBadge ??= new DragRemoveBadgeWindow();
-            _dragRemoveBadge.MoveNearPhysicalCursor(cursorPhys.X, cursorPhys.Y);
-        }
-        else
-        {
-            HideDragRemoveBadge();
-        }
+        return DockDragRemovalHelper.ShouldRemoveOnDrop(distDip);
     }
 
     private void HideDragRemoveBadge()
@@ -1587,7 +1644,8 @@ public partial class DockWindow : Window
     {
         Window_DragOver(sender, e);
 
-        // グループポップアップからの取り出しドラッグ中: 挿入位置のシアンラインを表示
+        // グループポップアップからの取り出し・別グループ移動ドラッグ中:
+        // 別グループ中央ならゴールド枠（グループ間移動）、それ以外はシアン挿入ライン（Dockルートへ取り出し）
         if (e.Data.GetDataPresent(DockPopupWindow.ExtractFromGroupFormat) &&
             sender is Border extractTargetBorder)
         {
@@ -1595,9 +1653,25 @@ public partial class DockWindow : Window
             Point pt = e.GetPosition(extractTargetBorder);
             double extent = isHorizontal ? extractTargetBorder.ActualWidth : extractTargetBorder.ActualHeight;
             double pos = isHorizontal ? pt.X : pt.Y;
-            DropZoneMode mode = (extent > 0 && pos >= extent / 2.0)
-                ? DropZoneMode.InsertAfter
-                : DropZoneMode.InsertBefore;
+            double ratio = extent > 0 ? pos / extent : 0.5;
+
+            string? payload = e.Data.GetData(DockPopupWindow.ExtractFromGroupFormat) as string;
+            string[] parts = (payload ?? string.Empty).Split('|');
+            string? srcGroupId = parts.Length == 2 ? parts[0] : null;
+
+            DropZoneMode mode;
+            if (extractTargetBorder.Tag is DockItem dstItem &&
+                dstItem.Type == DockItemType.Group &&
+                !string.Equals(dstItem.Id, srcGroupId, StringComparison.Ordinal) &&
+                ratio >= 0.22 && ratio <= 0.78)
+            {
+                mode = DropZoneMode.GroupMerge;
+            }
+            else
+            {
+                mode = ratio >= 0.5 ? DropZoneMode.InsertAfter : DropZoneMode.InsertBefore;
+            }
+
             ShowDropHighlight(extractTargetBorder, isHorizontal, mode);
             return;
         }
@@ -1639,6 +1713,29 @@ public partial class DockWindow : Window
             {
                 ClearDropHighlight();
             }
+            return;
+        }
+
+        // 外部ファイル／URLのドラッグ中: グループ中央はゴールド枠（グループ内へ登録）、それ以外はシアン線（近辺へ挿入）
+        if (DropClassifier.CanAcceptDrop(e.Data) && sender is Border extBorder && extBorder.Tag is DockItem extTarget)
+        {
+            bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+            Point pt = e.GetPosition(extBorder);
+            double extent = isHorizontal ? extBorder.ActualWidth : extBorder.ActualHeight;
+            double pos = isHorizontal ? pt.X : pt.Y;
+            double ratio = extent > 0 ? pos / extent : 0.5;
+
+            DropZoneMode mode;
+            if (extTarget.Type == DockItemType.Group && ratio >= 0.22 && ratio <= 0.78)
+            {
+                mode = DropZoneMode.GroupMerge;
+            }
+            else
+            {
+                mode = ratio >= 0.5 ? DropZoneMode.InsertAfter : DropZoneMode.InsertBefore;
+            }
+
+            ShowDropHighlight(extBorder, isHorizontal, mode);
         }
     }
 
@@ -1696,13 +1793,17 @@ public partial class DockWindow : Window
         DropZoneMode mode = _dropZoneMode;
         ClearDropHighlight();
 
-        // グループポップアップからDockアイコン上へのドロップ: グループから取り出して指定位置へ挿入
+        // グループポップアップからDockアイコン上へのドロップ:
+        // 別グループ中央ならグループ間移動、それ以外はグループから取り出して指定位置へ挿入
         if (e.Data.GetDataPresent(DockPopupWindow.ExtractFromGroupFormat) &&
             sender is FrameworkElement extractTargetFe &&
             extractTargetFe.Tag is DockItem insertAnchor)
         {
             string? payload = e.Data.GetData(DockPopupWindow.ExtractFromGroupFormat) as string;
-            if (TryExtractFromGroup(payload, insertAnchor, mode == DropZoneMode.InsertAfter))
+            bool moved = mode == DropZoneMode.GroupMerge && insertAnchor.Type == DockItemType.Group
+                ? TryMoveBetweenGroups(payload, insertAnchor)
+                : TryExtractFromGroup(payload, insertAnchor, mode == DropZoneMode.InsertAfter);
+            if (moved)
             {
                 e.Effects = DragDropEffects.Move;
             }
@@ -1714,6 +1815,7 @@ public partial class DockWindow : Window
             sender is FrameworkElement fe &&
             fe.Tag is DockItem targetItem)
         {
+            _internalDragHandledByDock = true;
             string? sourceId = e.Data.GetData(ReorderFormat) as string;
             if (!string.IsNullOrEmpty(sourceId) && sourceId != targetItem.Id)
             {
@@ -1756,15 +1858,30 @@ public partial class DockWindow : Window
             return;
         }
 
-        // 外部ファイル/URLをグループアイコンへ直接ドロップした場合はグループ内に即追加
-        if (sender is FrameworkElement targetFe &&
-            targetFe.Tag is DockItem targetGroup &&
-            targetGroup.Type == DockItemType.Group)
+        // 外部ファイル/URLをアイコン上へドロップ: グループ中央ならグループ内へ、それ以外はドロップ近辺（直前／直後）へ挿入
+        if (sender is FrameworkElement targetFe && targetFe.Tag is DockItem extAnchor)
         {
             List<DockItem> droppedItems = DropClassifier.ExtractFromDataObject(e.Data);
             if (droppedItems.Count > 0)
             {
-                targetGroup.Children.AddRange(droppedItems);
+                if (mode == DropZoneMode.GroupMerge && extAnchor.Type == DockItemType.Group)
+                {
+                    extAnchor.Children.AddRange(droppedItems);
+                }
+                else
+                {
+                    int anchorIdx = _config.Items.IndexOf(extAnchor);
+                    if (anchorIdx >= 0)
+                    {
+                        int insertIdx = Math.Clamp(mode == DropZoneMode.InsertAfter ? anchorIdx + 1 : anchorIdx, 0, _config.Items.Count);
+                        _config.Items.InsertRange(insertIdx, droppedItems);
+                    }
+                    else
+                    {
+                        _config.Items.AddRange(droppedItems);
+                    }
+                }
+
                 SaveAndRefresh();
                 EnrichDroppedUrlTitlesAsync(droppedItems);
                 e.Handled = true;
@@ -1790,6 +1907,7 @@ public partial class DockWindow : Window
 
         if (e.Data.GetDataPresent(ReorderFormat))
         {
+            _internalDragHandledByDock = true;
             e.Handled = true;
             return;
         }
@@ -1797,11 +1915,63 @@ public partial class DockWindow : Window
         List<DockItem> droppedItems = DropClassifier.ExtractFromDataObject(e.Data);
         if (droppedItems.Count > 0)
         {
-            _config.Items.AddRange(droppedItems);
+            int insertIdx = CalculateExternalDropInsertIndex(e);
+            _config.Items.InsertRange(insertIdx, droppedItems);
             SaveAndRefresh();
             EnrichDroppedUrlTitlesAsync(droppedItems);
         }
         e.Handled = true;
+    }
+
+    private int CalculateExternalDropInsertIndex(DragEventArgs e)
+    {
+        if (_config.Items.Count == 0)
+        {
+            return 0;
+        }
+
+        bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
+        Point localPt = e.GetPosition(ItemsPanel);
+        double dropAxisPos = isHorizontal ? localPt.X : localPt.Y;
+
+        List<double> configItemCenters = _slots
+            .Where(s => s.Item is not null && _config.Items.Contains(s.Item))
+            .Select(s => s.RestCenter)
+            .ToList();
+
+        int idx = DockDragRemovalHelper.FindInsertionIndex(dropAxisPos, configItemCenters);
+        return Math.Clamp(idx, 0, _config.Items.Count);
+    }
+
+    private bool TryMoveBetweenGroups(string? payload, DockItem destinationGroup)
+    {
+        if (string.IsNullOrWhiteSpace(payload) || destinationGroup.Type != DockItemType.Group)
+        {
+            return false;
+        }
+
+        string[] parts = payload.Split('|');
+        if (parts.Length != 2)
+        {
+            return false;
+        }
+
+        DockItem? sourceGroup = _config.Items.FirstOrDefault(x => x.Type == DockItemType.Group && x.Id == parts[0]);
+        if (sourceGroup is null || sourceGroup.Id == destinationGroup.Id)
+        {
+            return false;
+        }
+
+        DockItem? child = sourceGroup.Children.FirstOrDefault(c => c.Id == parts[1]);
+        if (child is null)
+        {
+            return false;
+        }
+
+        sourceGroup.Children.Remove(child);
+        destinationGroup.Children.Add(child);
+        SaveAndRefresh();
+        return true;
     }
 
     private void EnrichDroppedUrlTitlesAsync(IEnumerable<DockItem> addedItems)

@@ -73,12 +73,20 @@ public partial class InstallerWindow : Window
             {
                 CopyCompanionRuntimeFiles(setupDir, installDir, Path.GetFileName(sourceExe));
 
-                // 同フォルダに配布用 dock_config.json が同梱されていれば初期設定としてコピー
-                string bundledConfig = Path.Combine(setupDir, "dock_config.json");
+                // 同フォルダまたは親フォルダ（インストール開始.batと同じ場所）に dock_config.json が同梱されていれば初期設定としてコピー
                 string targetConfig = Path.Combine(installDir, "dock_config.json");
-                if (File.Exists(bundledConfig) && !File.Exists(targetConfig))
+                if (!File.Exists(targetConfig))
                 {
-                    File.Copy(bundledConfig, targetConfig, overwrite: false);
+                    string bundledInApp = Path.Combine(setupDir, "dock_config.json");
+                    string? parentDir = Path.GetDirectoryName(setupDir);
+                    string? bundledInParent = string.IsNullOrEmpty(parentDir) ? null : Path.Combine(parentDir, "dock_config.json");
+                    string? srcConfig = File.Exists(bundledInApp)
+                        ? bundledInApp
+                        : (!string.IsNullOrEmpty(bundledInParent) && File.Exists(bundledInParent) ? bundledInParent : null);
+                    if (!string.IsNullOrEmpty(srcConfig))
+                    {
+                        File.Copy(srcConfig, targetConfig, overwrite: false);
+                    }
                 }
             }
 
