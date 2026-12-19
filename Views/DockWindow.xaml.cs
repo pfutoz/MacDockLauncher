@@ -346,6 +346,7 @@ public partial class DockWindow : Window
         {
             DockBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, 248, 250, 252));
             DockBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(120, 148, 163, 184));
+            DockSettingsGear.Foreground = new SolidColorBrush(Color.FromArgb(175, 71, 85, 105));
             if (!_hasUpdateAvailable)
             {
                 DockVersionText.Foreground = new SolidColorBrush(Color.FromArgb(145, 71, 85, 105));
@@ -355,6 +356,7 @@ public partial class DockWindow : Window
         {
             DockBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, 22, 32, 50));
             DockBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
+            DockSettingsGear.Foreground = new SolidColorBrush(Color.FromArgb(175, 203, 213, 225));
             if (!_hasUpdateAvailable)
             {
                 DockVersionText.Foreground = new SolidColorBrush(Color.FromArgb(145, 203, 213, 225));
@@ -788,6 +790,10 @@ public partial class DockWindow : Window
             SaveAndRefresh();
         };
         menu.Items.Add(hideBin);
+
+        var openSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+        openSettings.Click += (_, _) => _openSettingsAction();
+        menu.Items.Add(openSettings);
 
         return menu;
     }
@@ -1870,6 +1876,11 @@ public partial class DockWindow : Window
                 SaveAndRefresh();
             };
             menu.Items.Add(delGrp);
+
+            menu.Items.Add(new Separator());
+            var grpSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+            grpSettings.Click += (_, _) => _openSettingsAction();
+            menu.Items.Add(grpSettings);
             return menu;
         }
 
@@ -1941,6 +1952,11 @@ public partial class DockWindow : Window
             SaveAndRefresh();
         };
         menu.Items.Add(deleteItem);
+
+        menu.Items.Add(new Separator());
+        var dockSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+        dockSettings.Click += (_, _) => _openSettingsAction();
+        menu.Items.Add(dockSettings);
 
         return menu;
     }
@@ -2316,6 +2332,13 @@ public partial class DockWindow : Window
                 ApplyTheme();
             }
         });
+    }
+
+    private void DockSettingsGear_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        CloseHoverStackImmediate();
+        _openSettingsAction();
     }
 
     private void DockVersionText_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using MacDockLauncher.Models;
 using MacDockLauncher.Services;
 using Xunit;
@@ -202,6 +203,16 @@ public class FaviconServiceTests
         Uri? resolved = FaviconService.ExtractIconHrefFromHtml(html, baseUri);
         Assert.NotNull(resolved);
         Assert.Equal("http://localhost/assets/fav.png", resolved!.ToString());
+
+        // apple-touch-icon (180x180) が 16x16 より優先されること
+        string multiHtml = """
+            <html><head>
+              <link rel="icon" sizes="16x16" href="/small.ico">
+              <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+            </head></html>
+            """;
+        Uri? best = FaviconService.ExtractIconHrefFromHtml(multiHtml, new Uri("https://example.com/"));
+        Assert.Equal("https://example.com/apple-touch-icon.png", best?.ToString());
     }
 
     [Fact]
@@ -382,6 +393,32 @@ public class HelpServiceTests
                 File.Delete(tempPath);
             }
         }
+    }
+}
+
+public class PopularWebSitesServiceTests
+{
+    [Fact]
+    public void Catalog_HasAround100UniqueSitesAcrossAllCategories_AndMatchesUrls()
+    {
+        Assert.True(PopularWebSitesService.AllSites.Count >= 100);
+
+        int uniqueDomains = PopularWebSitesService.AllSites
+            .Select(s => s.Domain.ToLowerInvariant())
+            .Distinct()
+            .Count();
+        Assert.Equal(PopularWebSitesService.AllSites.Count, uniqueDomains);
+
+        Assert.Equal("YouTube", PopularWebSitesService.FindByUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")?.Title);
+        Assert.Equal("YouTube", PopularWebSitesService.FindByUrl("https://youtu.be/dQw4w9WgXcQ")?.Title);
+        Assert.Equal("Amazon.co.jp", PopularWebSitesService.FindByUrl("https://www.amazon.co.jp/dp/B000000000")?.Title);
+        Assert.Equal("X (Twitter)", PopularWebSitesService.FindByUrl("https://twitter.com/home")?.Title);
+        Assert.Equal("楽天市場", PopularWebSitesService.FindByUrl("https://item.rakuten.co.jp/shop/item/")?.Title);
+
+        var site = PopularWebSitesService.AllSites[0];
+        var icon = PopularWebSitesService.CreateBrandIcon(site);
+        Assert.NotNull(icon);
+        Assert.True(icon.IsFrozen);
     }
 }
 

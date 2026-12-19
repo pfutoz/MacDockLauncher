@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using MacDockLauncher.Models;
@@ -24,6 +25,7 @@ public partial class SettingsWindow : Window
     private List<InstalledAppRow> _taskbarApps = new();
     private List<InstalledAppRow> _startupApps = new();
     private List<InstalledAppRow> _startMenuApps = new();
+    private List<PopularSiteRow> _popularSites = new();
     private bool _isPopulating;
     private int _secretClickCount;
     private DateTime _lastSecretClickUtc = DateTime.MinValue;
@@ -42,6 +44,7 @@ public partial class SettingsWindow : Window
         _workingConfig = CloneConfig(currentConfig);
 
         PopulateControls();
+        InitializePopularSites();
         LoadInstalledAppsAsync();
     }
 
@@ -164,6 +167,107 @@ public partial class SettingsWindow : Window
         SyncTargetCombo(TaskbarTargetCombo, choices);
         SyncTargetCombo(StartupTargetCombo, choices);
         SyncTargetCombo(AddTargetCombo, choices);
+        SyncTargetCombo(PopularTargetCombo, choices);
+    }
+
+    private void InitializePopularSites()
+    {
+        var categoryChoices = new List<string> { "すべてのカテゴリ" };
+        categoryChoices.AddRange(PopularWebSitesService.Categories);
+        PopularCategoryCombo.ItemsSource = categoryChoices;
+        PopularCategoryCombo.SelectedIndex = 0;
+
+        _popularSites = PopularWebSitesService.AllSites
+            .Select(s => new PopularSiteRow(s, PopularWebSitesService.CreateBrandIcon(s)))
+            .ToList();
+
+        ApplyPopularSiteFilter();
+        PopularSiteStatusText.Text = $"日本の定番サイト {_popularSites.Count} 件を {PopularWebSitesService.Categories.Count} カテゴリで収録しています。";
+    }
+
+    private void ApplyPopularSiteFilter()
+    {
+        if (_popularSites.Count == 0)
+        {
+            return;
+        }
+
+        string? selectedCat = PopularCategoryCombo.SelectedItem as string;
+        string q = (PopularSiteSearchBox.Text ?? string.Empty).Trim();
+
+        IEnumerable<PopularSiteRow> query = _popularSites;
+        if (!string.IsNullOrWhiteSpace(selectedCat) && selectedCat != "すべてのカテゴリ")
+        {
+            query = query.Where(r => r.Site.Category == selectedCat);
+        }
+
+        if (!string.IsNullOrEmpty(q))
+        {
+            query = query.Where(r =>
+                r.Site.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                r.Site.Domain.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                r.Site.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                r.Site.Category.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var view = new ListCollectionView(query.ToList());
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(PopularSiteRow.Category)));
+        PopularSitesListBox.ItemsSource = view;
+    }
+
+    private void PopularCategoryCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            ApplyPopularSiteFilter();
+        }
+    }
+
+    private void PopularSiteSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyPopularSiteFilter();
+
+    private void QuickAddPopularSiteBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is PopularSiteRow row)
+        {
+            AddPopularSiteToTarget(row.Site);
+        }
+    }
+
+    private void PopularSitesListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (PopularSitesListBox.SelectedItem is PopularSiteRow row)
+        {
+            AddPopularSiteToTarget(row.Site);
+        }
+    }
+
+    private void AddPopularSiteToTarget(PopularWebSite site)
+    {
+        var newItem = new DockItem
+        {
+            Type = DockItemType.Url,
+            Title = site.Title,
+            TargetPath = site.Url
+        };
+
+        var target = PopularTargetCombo.SelectedItem as TargetChoice;
+        if (target?.GroupId is not null)
+        {
+            DockItem? grp = _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group);
+            if (grp is not null)
+            {
+                grp.Children.Add(newItem);
+                RefreshItemsList();
+                TriggerPreview();
+                PopularSiteStatusText.Text = $"✅ 「{site.Title}」を「📁 {grp.Title}」へプレビュー追加しました（「適用して閉じる」で保存）";
+                return;
+            }
+        }
+
+        _workingConfig.Items.Add(newItem);
+        RefreshItemsList(_workingConfig.Items.Count - 1);
+        TriggerPreview();
+        PopularSiteStatusText.Text = $"✅ 「{site.Title}」をDock本体へプレビュー追加しました（「適用して閉じる」で保存）";
     }
 
     private static void SyncTargetCombo(ComboBox combo, List<TargetChoice> choices)
@@ -695,6 +799,10 @@ public partial class SettingsWindow : Window
     private sealed record EnumChoice<T>(T Value, string Label);
     private sealed record TargetChoice(string? GroupId, string Label);
     private sealed record InstalledAppRow(InstalledAppEntry Entry, ImageSource Icon);
+    private sealed record PopularSiteRow(PopularWebSite Site, ImageSource Icon)
+    {
+        public string Category => Site.Category;
+    }
 
     private sealed class ItemRow
     {

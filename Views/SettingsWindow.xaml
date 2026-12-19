@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MacDockLauncher 設定"
         Icon="pack://application:,,,/Assets/app_icon.png"
-        Width="720"
-        MinWidth="680"
-        Height="640"
+        Width="800"
+        MinWidth="760"
+        Height="650"
         WindowStartupLocation="CenterScreen"
         Background="#F8FAFC"
         PreviewKeyDown="Window_PreviewKeyDown">
@@ -281,6 +281,83 @@
                              ItemTemplate="{StaticResource AppRowTemplate}"/>
 
                     <TextBlock x:Name="AppAddStatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#15803D" FontWeight="SemiBold" FontSize="12"/>
+                </Grid>
+            </TabItem>
+
+            <!-- タブ6: 定番サイト（日本TOP100・カテゴリ別表示） -->
+            <TabItem Header="🌐 定番サイト" Padding="10,6">
+                <Grid Margin="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="PopularCategoryCombo" Grid.Column="0" Width="195" Padding="6,5" Margin="0,0,8,0"
+                                  SelectionChanged="PopularCategoryCombo_SelectionChanged"/>
+                        <TextBox x:Name="PopularSiteSearchBox" Grid.Column="1" Padding="8,5"
+                                 TextChanged="PopularSiteSearchBox_TextChanged"
+                                 ToolTip="サイト名・ひらがな・ドメインで検索（例: 楽天, amazon, youtube, 銀行）"/>
+                    </Grid>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <TextBlock Text="追加先:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="PopularTargetCombo" Padding="6,4" MinWidth="200" HorizontalAlignment="Left" Margin="0,0,8,0"/>
+                        <TextBlock Text="※最初からカテゴリ別に整理されています。ダブルクリックまたは「+ 追加」で高解像度アイコン付き登録" VerticalAlignment="Center" Foreground="#64748B" FontSize="11.5"/>
+                    </DockPanel>
+
+                    <ListBox x:Name="PopularSitesListBox"
+                             Grid.Row="2"
+                             BorderBrush="#CBD5E1"
+                             Padding="4"
+                             MouseDoubleClick="PopularSitesListBox_MouseDoubleClick"
+                             HorizontalContentAlignment="Stretch">
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="0,1,0,1" Padding="8,5" Margin="0,4,0,2">
+                                            <DockPanel>
+                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="12.5" Foreground="#1E3A8A"/>
+                                                <TextBlock Text="{Binding ItemCount, StringFormat=({0}件)}" Margin="6,0,0,0" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="4,3">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="+ 追加"
+                                            Padding="10,3"
+                                            FontSize="11.5"
+                                            Style="{StaticResource ModernButton}"
+                                            Tag="{Binding}"
+                                            Click="QuickAddPopularSiteBtn_Click"/>
+                                    <Image DockPanel.Dock="Left"
+                                           Source="{Binding Icon}"
+                                           Width="28"
+                                           Height="28"
+                                           Margin="0,0,10,0"
+                                           VerticalAlignment="Center"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Site.Title}" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="{Binding Site.Url}" Foreground="#64748B" FontSize="11"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock x:Name="PopularSiteStatusText" Grid.Row="3" Margin="0,8,0,0" Foreground="#15803D" FontWeight="SemiBold" FontSize="12"/>
                 </Grid>
             </TabItem>
 

@@ -232,7 +232,8 @@ public static class IconExtractor
             return null;
         }
 
-        ImageSource? fetched = await FaviconService.FetchAndCacheAsync(item.TargetPath).ConfigureAwait(false);
+        int minPx = PopularWebSitesService.FindByUrl(item.TargetPath) is not null ? 64 : 0;
+        ImageSource? fetched = await FaviconService.FetchAndCacheAsync(item.TargetPath, minPx).ConfigureAwait(false);
         if (fetched is not null)
         {
             string cacheKey = $"{item.Type}|{item.CustomIconPath}|{item.TargetPath}|{item.Arguments}";
@@ -255,11 +256,20 @@ public static class IconExtractor
 
         if (item.Type == DockItemType.Url)
         {
-            ImageSource? cachedFavicon = FaviconService.TryLoadCachedFavicon(item.TargetPath);
+            PopularWebSite? knownSite = PopularWebSitesService.FindByUrl(item.TargetPath);
+            int minPx = knownSite is not null ? 64 : 0;
+
+            ImageSource? cachedFavicon = FaviconService.TryLoadCachedFavicon(item.TargetPath, minPx);
             if (cachedFavicon is not null)
             {
                 return cachedFavicon;
             }
+
+            if (knownSite is not null)
+            {
+                return PopularWebSitesService.CreateBrandIcon(knownSite);
+            }
+
             return CreateVectorBadgeIcon("#0284C7", "#38BDF8", "WEB");
         }
 

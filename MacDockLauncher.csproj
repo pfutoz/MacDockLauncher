@@ -9,7 +9,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>MacDockLauncher</AssemblyName>
     <RootNamespace>MacDockLauncher</RootNamespace>
-    <Version>1.5.1</Version>
+    <Version>1.5.2</Version>
     <PublishSingleFile>false</PublishSingleFile>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;publish\**;installer\**</DefaultItemExcludes>

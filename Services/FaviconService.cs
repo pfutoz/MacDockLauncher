@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -48,7 +49,7 @@ public static partial class FaviconService
         return Path.Combine(GetCacheDirectory(), name + ".ico");
     }
 
-    public static ImageSource? TryLoadCachedFavicon(string url)
+    public static ImageSource? TryLoadCachedFavicon(string url, int minPreferredPixelSize = 0)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -64,7 +65,7 @@ public static partial class FaviconService
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
-            return DecodeImageBytes(bytes);
+            return DecodeImageBytes(bytes, minPreferredPixelSize);
         }
         catch
         {
@@ -72,7 +73,7 @@ public static partial class FaviconService
         }
     }
 
-    public static async Task<ImageSource?> FetchAndCacheAsync(string url)
+    public static async Task<ImageSource?> FetchAndCacheAsync(string url, int minPreferredPixelSize = 0)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
@@ -80,25 +81,46 @@ public static partial class FaviconService
             return null;
         }
 
-        // 1. サイトルートの /favicon.ico を試す（院内サーバーにも対応）
-        var rootFavicon = new Uri(uri.GetLeftPart(UriPartial.Authority) + "/favicon.ico");
-        byte[]? bytes = await TryDownloadImageBytesAsync(rootFavicon).ConfigureAwait(false);
+        byte[]? bytes = null;
+        bool isLocal = IsLocalOrPrivateHost(uri.Host);
 
-        // 2. HTML内の <link rel="icon" ...> を探索
-        if (bytes is null)
+        if (!isLocal)
         {
-            Uri? htmlIconUri = await TryDiscoverIconFromHtmlAsync(uri).ConfigureAwait(false);
-            if (htmlIconUri is not null)
+            // 1. 外部サイトはまず高解像度 (128px) の Google Favicon サービスを優先取得（高速＆くっきり）
+            var googleFavicon = new Uri($"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(uri.Host)}&sz=128");
+            bytes = await TryDownloadImageBytesAsync(googleFavicon, minPreferredPixelSize).ConfigureAwait(false);
+
+            // 2. HTML内の apple-touch-icon (180x180) や高解像度 <link rel="icon"> を探索
+            if (bytes is null)
             {
-                bytes = await TryDownloadImageBytesAsync(htmlIconUri).ConfigureAwait(false);
+                Uri? htmlIconUri = await TryDiscoverIconFromHtmlAsync(uri).ConfigureAwait(false);
+                if (htmlIconUri is not null)
+                {
+                    bytes = await TryDownloadImageBytesAsync(htmlIconUri, minPreferredPixelSize).ConfigureAwait(false);
+                }
+            }
+
+            // 3. 最後に /favicon.ico へフォールバック
+            if (bytes is null)
+            {
+                var rootFavicon = new Uri(uri.GetLeftPart(UriPartial.Authority) + "/favicon.ico");
+                bytes = await TryDownloadImageBytesAsync(rootFavicon, minPreferredPixelSize).ConfigureAwait(false);
             }
         }
-
-        // 3. 外部サイトであれば Google Favicon サービスへフォールバック（高解像度64px）
-        if (bytes is null && !IsLocalOrPrivateHost(uri.Host))
+        else
         {
-            var googleFavicon = new Uri($"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(uri.Host)}&sz=64");
-            bytes = await TryDownloadImageBytesAsync(googleFavicon).ConfigureAwait(false);
+            // 社内LAN / ローカルサイトは外部通信せず /favicon.ico → HTML <link> の順で取得
+            var rootFavicon = new Uri(uri.GetLeftPart(UriPartial.Authority) + "/favicon.ico");
+            bytes = await TryDownloadImageBytesAsync(rootFavicon, minPreferredPixelSize).ConfigureAwait(false);
+
+            if (bytes is null)
+            {
+                Uri? htmlIconUri = await TryDiscoverIconFromHtmlAsync(uri).ConfigureAwait(false);
+                if (htmlIconUri is not null)
+                {
+                    bytes = await TryDownloadImageBytesAsync(htmlIconUri, minPreferredPixelSize).ConfigureAwait(false);
+                }
+            }
         }
 
         if (bytes is null)
@@ -106,7 +128,7 @@ public static partial class FaviconService
             return null;
         }
 
-        ImageSource? image = DecodeImageBytes(bytes);
+        ImageSource? image = DecodeImageBytes(bytes, minPreferredPixelSize);
         if (image is null)
         {
             return null;
@@ -229,6 +251,9 @@ public static partial class FaviconService
             return null;
         }
 
+        Uri? bestUri = null;
+        int bestScore = -1;
+
         foreach (Match match in LinkTagRegex().Matches(html))
         {
             string tag = match.Value;
@@ -249,13 +274,36 @@ public static partial class FaviconService
                 continue;
             }
 
-            if (Uri.TryCreate(baseUri, href, out Uri? resolved))
+            if (!Uri.TryCreate(baseUri, href, out Uri? resolved))
             {
-                return resolved;
+                continue;
+            }
+
+            int score = 10;
+            if (tag.Contains("apple-touch-icon", StringComparison.OrdinalIgnoreCase))
+            {
+                score += 200;
+            }
+
+            Match sizeMatch = SizesRegex().Match(tag);
+            if (sizeMatch.Success && int.TryParse(sizeMatch.Groups[1].Value, out int px))
+            {
+                score += Math.Min(px, 256);
+            }
+
+            if (href.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                score += 20;
+            }
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestUri = resolved;
             }
         }
 
-        return null;
+        return bestUri;
     }
 
     private static async Task<Uri?> TryDiscoverIconFromHtmlAsync(Uri pageUri)
@@ -282,7 +330,7 @@ public static partial class FaviconService
         }
     }
 
-    private static async Task<byte[]?> TryDownloadImageBytesAsync(Uri iconUri)
+    private static async Task<byte[]?> TryDownloadImageBytesAsync(Uri iconUri, int minPreferredPixelSize)
     {
         try
         {
@@ -298,8 +346,8 @@ public static partial class FaviconService
                 return null;
             }
 
-            // HTMLエラーページ等を誤って保存しないようデコード検証
-            return DecodeImageBytes(data) is not null ? data : null;
+            // HTMLエラーページ等や低解像度アイコンを誤って採用しないようデコード＆解像度検証
+            return DecodeImageBytes(data, minPreferredPixelSize) is not null ? data : null;
         }
         catch
         {
@@ -307,16 +355,32 @@ public static partial class FaviconService
         }
     }
 
-    private static ImageSource? DecodeImageBytes(byte[] bytes)
+    private static ImageSource? DecodeImageBytes(byte[] bytes, int minPreferredPixelSize = 0)
     {
         try
         {
+            // まず原寸解像度を軽く確認し、低解像度（例: 16x16）ならスキップできるようにする
+            if (minPreferredPixelSize > 0)
+            {
+                using var probeMs = new MemoryStream(bytes);
+                BitmapDecoder decoder = BitmapDecoder.Create(probeMs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                if (decoder.Frames.Count == 0)
+                {
+                    return null;
+                }
+                int maxNative = decoder.Frames.Max(f => Math.Min(f.PixelWidth, f.PixelHeight));
+                if (maxNative < minPreferredPixelSize)
+                {
+                    return null;
+                }
+            }
+
             using var ms = new MemoryStream(bytes);
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.StreamSource = ms;
-            bmp.DecodePixelWidth = 64;
+            bmp.DecodePixelWidth = 128;
             bmp.EndInit();
             bmp.Freeze();
             return bmp;
@@ -335,6 +399,9 @@ public static partial class FaviconService
 
     [GeneratedRegex(@"href\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase)]
     private static partial Regex HrefRegex();
+
+    [GeneratedRegex(@"sizes\s*=\s*[""'](\d+)x\d+", RegexOptions.IgnoreCase)]
+    private static partial Regex SizesRegex();
 
     [GeneratedRegex(@"<title\b[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex TitleTagRegex();
