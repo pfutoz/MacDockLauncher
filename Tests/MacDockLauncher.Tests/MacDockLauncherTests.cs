@@ -358,6 +358,33 @@ public class UpdateCheckServiceTests
     }
 }
 
+public class HelpServiceTests
+{
+    [Fact]
+    public void TryExtractHelpHtml_ExtractsEmbeddedHelpWithoutInternalTerms()
+    {
+        string tempPath = Path.Combine(Path.GetTempPath(), $"help_test_{Guid.NewGuid():N}.html");
+        try
+        {
+            string? extracted = HelpService.TryExtractHelpHtml(tempPath);
+            Assert.Equal(tempPath, extracted);
+            Assert.True(File.Exists(tempPath));
+
+            string html = File.ReadAllText(tempPath);
+            Assert.Contains("HoverFan", html);
+            Assert.DoesNotContain("小野会", html);
+            Assert.DoesNotContain("院内", html);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
+}
+
 public class RecentAndGroupTests
 {
     [Fact]

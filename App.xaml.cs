@@ -102,6 +102,7 @@ public partial class App : Application
         menu.Items.Add(edgeMenu);
 
         menu.Items.Add("設定...", null, (_, _) => OpenSettings());
+        menu.Items.Add("❓ ヘルプ（使い方）", null, (_, _) => HelpService.OpenHelp());
         menu.Items.Add("📝 デバッグログを開く", null, (_, _) => OpenDebugLog());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("終了", null, (_, _) => ExitApplication());

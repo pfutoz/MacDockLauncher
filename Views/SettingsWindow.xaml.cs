@@ -416,6 +416,13 @@ public partial class SettingsWindow : Window
     /// </summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F1)
+        {
+            e.Handled = true;
+            HelpService.OpenHelp();
+            return;
+        }
+
         if (e.Key == Key.O &&
             (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
         {
@@ -618,6 +625,14 @@ public partial class SettingsWindow : Window
 
         _onSaved(_workingConfig);
         Close();
+    }
+
+    private void HelpBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!HelpService.OpenHelp())
+        {
+            MessageBox.Show(this, "ヘルプを開けませんでした。", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void CancelBtn_Click(object sender, RoutedEventArgs e) => Close();

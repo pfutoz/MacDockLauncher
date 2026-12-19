@@ -328,6 +328,7 @@
                            FontSize="11"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="❓ ヘルプ" Margin="0,0,8,0" Style="{StaticResource ModernButton}" Click="HelpBtn_Click" ToolTip="使い方ガイド（help.html）をブラウザで開きます (F1)"/>
                 <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" IsCancel="True" Click="CancelBtn_Click"/>
                 <Button Content="適用して閉じる" Style="{StaticResource PrimaryButton}" Click="SaveBtn_Click"/>
             </StackPanel>

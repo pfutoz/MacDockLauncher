@@ -2053,6 +2053,10 @@ public partial class DockWindow : Window
         settingsItem.Click += (_, _) => _openSettingsAction();
         menu.Items.Add(settingsItem);
 
+        var helpItem = new MenuItem { Header = "❓ ヘルプ（使い方）" };
+        helpItem.Click += (_, _) => HelpService.OpenHelp();
+        menu.Items.Add(helpItem);
+
         var exitItem = new MenuItem { Header = "終了" };
         exitItem.Click += (_, _) => _exitAction();
         menu.Items.Add(exitItem);

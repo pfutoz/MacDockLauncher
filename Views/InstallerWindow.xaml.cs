@@ -66,10 +66,14 @@ public partial class InstallerWindow : Window
             string targetExe = Path.Combine(installDir, "MacDockLauncher.exe");
             File.Copy(sourceExe, targetExe, overwrite: true);
 
-            // 同フォルダに配布用 dock_config.json が同梱されていれば初期設定としてコピー
+            // マルチファイル発行（PublishSingleFile=false）時は同梱の DLL / JSON / サブフォルダもすべてコピー
             string? setupDir = Path.GetDirectoryName(sourceExe);
-            if (!string.IsNullOrEmpty(setupDir))
+            if (!string.IsNullOrEmpty(setupDir) &&
+                !string.Equals(Path.GetFullPath(setupDir).TrimEnd('\\'), Path.GetFullPath(installDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
             {
+                CopyCompanionRuntimeFiles(setupDir, installDir, Path.GetFileName(sourceExe));
+
+                // 同フォルダに配布用 dock_config.json が同梱されていれば初期設定としてコピー
                 string bundledConfig = Path.Combine(setupDir, "dock_config.json");
                 string targetConfig = Path.Combine(installDir, "dock_config.json");
                 if (File.Exists(bundledConfig) && !File.Exists(targetConfig))
@@ -194,13 +198,57 @@ public partial class InstallerWindow : Window
         }
 
         key.SetValue("DisplayName", AppName);
-        key.SetValue("DisplayVersion", "1.0.0");
-        key.SetValue("Publisher", "Onokai Local Tools");
+        key.SetValue("DisplayVersion", MacDockLauncher.Services.UpdateCheckService.GetCurrentVersionString());
+        key.SetValue("Publisher", "MacDockLauncher");
         key.SetValue("InstallLocation", installDir);
         key.SetValue("DisplayIcon", targetExe);
         key.SetValue("UninstallString", $"\"{targetExe}\" --uninstall");
         key.SetValue("NoModify", 1, RegistryValueKind.DWord);
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+    }
+
+    private static void CopyCompanionRuntimeFiles(string sourceDir, string targetDir, string setupExeName)
+    {
+        foreach (string file in Directory.EnumerateFiles(sourceDir))
+        {
+            string name = Path.GetFileName(file);
+            if (name.Equals(setupExeName, StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("MacDockLauncher.exe", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("dock_config.json", StringComparison.OrdinalIgnoreCase) ||
+                name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string ext = Path.GetExtension(name).ToLowerInvariant();
+            if (ext is ".dll" or ".json" or ".xml" or ".dat" or ".ico" or ".png" or ".html")
+            {
+                File.Copy(file, Path.Combine(targetDir, name), overwrite: true);
+            }
+        }
+
+        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
+        {
+            string subName = Path.GetFileName(subDir);
+            if (string.IsNullOrWhiteSpace(subName))
+            {
+                continue;
+            }
+
+            string dstSubDir = Path.Combine(targetDir, subName);
+            Directory.CreateDirectory(dstSubDir);
+            foreach (string file in Directory.EnumerateFiles(subDir, "*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(subDir, file);
+                string dst = Path.Combine(dstSubDir, rel);
+                string? dstParent = Path.GetDirectoryName(dst);
+                if (!string.IsNullOrEmpty(dstParent))
+                {
+                    Directory.CreateDirectory(dstParent);
+                }
+                File.Copy(file, dst, overwrite: true);
+            }
+        }
     }
 
     private static void StopOtherInstances()

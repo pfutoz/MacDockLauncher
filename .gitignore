@@ -1,11 +1,15 @@
 # Build artifacts
 bin/
 obj/
+publish/
 installer_build/
+installer/*.exe
+installer/*.zip
 .vs/
 *.user
 *.suo
 *.log
+Dock.code-workspace
 
 # Local runtime config (keep user-specific local settings out of Git)
 publish/dock_config.json

@@ -10,9 +10,7 @@
     <AssemblyName>MacDockLauncher</AssemblyName>
     <RootNamespace>MacDockLauncher</RootNamespace>
     <Version>1.5.1</Version>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+    <PublishSingleFile>false</PublishSingleFile>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;publish\**;installer\**</DefaultItemExcludes>
   </PropertyGroup>
@@ -20,6 +18,7 @@
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\app_icon.png" />
+    <EmbeddedResource Include="docs\help.html" LogicalName="MacDockLauncher.help.html" />
   </ItemGroup>
 
 </Project>
