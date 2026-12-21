@@ -42,8 +42,10 @@ public sealed class DockItem
     public bool RunAsAdmin { get; set; }
     /// <summary>お気に入りの画像アイコンを自前で指定したいときのパスや</summary>
     public string CustomIconPath { get; set; } = string.Empty;
-    /// <summary>グループの中に入ってる子アイテムたちやで</summary>
+    /// <summary>Type == Group のときに内包する子アイテム一覧やで</summary>
     public List<DockItem> Children { get; set; } = new();
+    /// <summary>グループ個別のホバー表示形式（null のときは「自動」＝全体設定に従うで！）</summary>
+    public GroupHoverStyle? HoverStyleOverride { get; set; }
 
     /// <summary>設定画面で「やっぱキャンセル！」したときに元に戻せるよう丸ごとコピー作るで。</summary>
     public DockItem Clone() => new()
@@ -56,6 +58,7 @@ public sealed class DockItem
         WorkingDirectory = WorkingDirectory,
         RunAsAdmin = RunAsAdmin,
         CustomIconPath = CustomIconPath,
-        Children = Children?.Select(c => c.Clone()).ToList() ?? new List<DockItem>()
+        Children = Children?.Select(c => c.Clone()).ToList() ?? new List<DockItem>(),
+        HoverStyleOverride = HoverStyleOverride
     };
 }

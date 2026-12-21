@@ -2040,6 +2040,30 @@ public partial class DockWindow : Window
             renameGrp.Click += (_, _) => RenameGroup(item);
             menu.Items.Add(renameGrp);
 
+            // 本家 macOS Stacks 風: グループごとに「内容の表示形式（ファン / グリッド / リスト / 自動）」を右クリックで切替
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "内容の表示形式", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+
+            void AddStyleChoice(string label, GroupHoverStyle? styleValue)
+            {
+                var mi = new MenuItem
+                {
+                    Header = label,
+                    IsChecked = item.HoverStyleOverride == styleValue
+                };
+                mi.Click += (_, _) =>
+                {
+                    item.HoverStyleOverride = styleValue;
+                    SaveAndRefresh();
+                };
+                menu.Items.Add(mi);
+            }
+
+            AddStyleChoice("ファン", GroupHoverStyle.Fan);
+            AddStyleChoice("グリッド", GroupHoverStyle.Grid);
+            AddStyleChoice("リスト", GroupHoverStyle.List);
+            AddStyleChoice("自動（全体設定に従う）", null);
+
             menu.Items.Add(new Separator());
 
             var delGrp = new MenuItem { Header = "グループを削除" };

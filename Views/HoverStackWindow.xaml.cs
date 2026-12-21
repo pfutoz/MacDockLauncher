@@ -87,7 +87,8 @@ public partial class HoverStackWindow : Window
             entries.Add(new FanDisplayEntry(null, _fullViewLabel ?? "グリッドで開く", IsActionButton: true));
         }
 
-        PopulateAndShow(entries, anchor);
+        GroupHoverStyle effectiveStyle = groupItem.HoverStyleOverride ?? _config.GroupHoverStyle;
+        PopulateAndShow(entries, anchor, effectiveStyle);
     }
 
     public void ShowRecentItems(FrameworkElement anchor)
@@ -126,7 +127,7 @@ public partial class HoverStackWindow : Window
                         entries.Add(new FanDisplayEntry(null, _fullViewLabel ?? "履歴センターを開く", IsActionButton: true));
                     }
 
-                    PopulateAndShow(entries, anchor);
+                    PopulateAndShow(entries, anchor, _config.GroupHoverStyle);
                 });
             });
     }
@@ -165,15 +166,15 @@ public partial class HoverStackWindow : Window
         }
     }
 
-    private void PopulateAndShow(List<FanDisplayEntry> entries, FrameworkElement anchor)
+    private void PopulateAndShow(List<FanDisplayEntry> entries, FrameworkElement anchor, GroupHoverStyle style)
     {
         double availableHeight = CalculateAvailableHeightDip(anchor);
 
-        if (_config.GroupHoverStyle == GroupHoverStyle.List)
+        if (style == GroupHoverStyle.List)
         {
             BuildMacOsListView(entries, availableHeight);
         }
-        else if (_config.GroupHoverStyle == GroupHoverStyle.Grid)
+        else if (style == GroupHoverStyle.Grid)
         {
             BuildGridView(entries, availableHeight);
         }
