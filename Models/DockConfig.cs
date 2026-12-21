@@ -74,6 +74,8 @@ public sealed class DockConfig
     public GroupHoverStyle GroupHoverStyle { get; set; } = GroupHoverStyle.Fan;
     /// <summary>背景の透け具合（0.25〜0.98の範囲で調整できるで）</summary>
     public double BackgroundOpacity { get; set; } = 0.72;
+    /// <summary>Dockの端（右から3番目）に「Windowsの設定」クイックハブを表示するかどうか</summary>
+    public bool ShowWindowsSettings { get; set; } = true;
     /// <summary>Dockの端に「ごみ箱」（Windows標準と同じ機能）を表示するかどうか</summary>
     public bool ShowRecycleBin { get; set; } = true;
     /// <summary>Dockの端に「最近使ったファイル・サーバー」スタックを置くかどうか</summary>

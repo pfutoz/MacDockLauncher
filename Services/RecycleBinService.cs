@@ -134,7 +134,8 @@ public static class RecycleBinService
         ShellExecuteEx(ref info);
     }
 
-    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    // 64bit Windows では既定の 8 バイトアライメント（合計 24 バイト）が必須（Pack=4 だと 20 バイトになり失敗する）
+    [StructLayout(LayoutKind.Sequential)]
     private struct SHQUERYRBINFO
     {
         public int cbSize;

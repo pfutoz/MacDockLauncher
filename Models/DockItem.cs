@@ -21,6 +21,20 @@ public enum DockItemType
     Group
 }
 
+/// <summary>グループ内アイコンの並び順（ソート方法）を選ぶやつやで</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GroupSortOrder
+{
+    /// <summary>手動で並べた順番（初期値）</summary>
+    Manual,
+    /// <summary>名前順（A→Z / あ→ん）</summary>
+    NameAsc,
+    /// <summary>名前逆順（Z→A / ん→あ）</summary>
+    NameDesc,
+    /// <summary>種類別（アプリ → フォルダ → URL、同種内は名前順）</summary>
+    TypeThenName
+}
+
 /// <summary>
 /// Dockの上に並ぶ1個分のアイコン（または区切り線・グループ）のデータやで。
 /// </summary>
@@ -46,6 +60,8 @@ public sealed class DockItem
     public List<DockItem> Children { get; set; } = new();
     /// <summary>グループ個別のホバー表示形式（null のときは「自動」＝全体設定に従うで！）</summary>
     public GroupHoverStyle? HoverStyleOverride { get; set; }
+    /// <summary>グループ個別のアイコン並び順（ソート方法）やで</summary>
+    public GroupSortOrder SortOrder { get; set; } = GroupSortOrder.Manual;
 
     /// <summary>設定画面で「やっぱキャンセル！」したときに元に戻せるよう丸ごとコピー作るで。</summary>
     public DockItem Clone() => new()
@@ -59,6 +75,7 @@ public sealed class DockItem
         RunAsAdmin = RunAsAdmin,
         CustomIconPath = CustomIconPath,
         Children = Children?.Select(c => c.Clone()).ToList() ?? new List<DockItem>(),
-        HoverStyleOverride = HoverStyleOverride
+        HoverStyleOverride = HoverStyleOverride,
+        SortOrder = SortOrder
     };
 }

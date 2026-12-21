@@ -116,6 +116,58 @@ public static class IconExtractor
         return null;
     }
 
+    public static ImageSource CreateWindowsSettingsIcon()
+    {
+        const string key = "__WINDOWS_SETTINGS_HUB__";
+        if (Cache.TryGetValue(key, out ImageSource? cached))
+        {
+            return cached;
+        }
+
+        var group = new DrawingGroup();
+
+        // macOS / Win11 風メタリックブルーの角丸ベース
+        var bgBrush = new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString("#3B82F6"),
+            (Color)ColorConverter.ConvertFromString("#1E3A8A"),
+            45.0);
+        group.Children.Add(new GeometryDrawing(
+            bgBrush,
+            new Pen(new SolidColorBrush(Color.FromArgb(135, 255, 255, 255)), 1.6),
+            new RectangleGeometry(new Rect(4, 4, 56, 56), 15, 15)));
+
+        // 上部のガラス光沢
+        var gloss = new LinearGradientBrush(
+            Color.FromArgb(80, 255, 255, 255),
+            Color.FromArgb(0, 255, 255, 255),
+            90.0);
+        group.Children.Add(new GeometryDrawing(
+            gloss,
+            null,
+            new RectangleGeometry(new Rect(6, 6, 52, 26), 13, 13)));
+
+        // ギアの歯（8本）＋外輪＋中央穴をベクター描画（4.5倍拡大してもくっきり）
+        var gearGeo = new GeometryGroup { FillRule = FillRule.Nonzero };
+        for (int i = 0; i < 8; i++)
+        {
+            var tooth = new RectangleGeometry(new Rect(28.5, 13, 7, 38), 2.5, 2.5);
+            tooth.Transform = new RotateTransform(i * 45.0, 32, 32);
+            gearGeo.Children.Add(tooth);
+        }
+        gearGeo.Children.Add(new EllipseGeometry(new Point(32, 32), 14, 14));
+        group.Children.Add(new GeometryDrawing(Brushes.White, null, gearGeo));
+
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E3A8A")),
+            null,
+            new EllipseGeometry(new Point(32, 32), 6.5, 6.5)));
+
+        var img = new DrawingImage(group);
+        img.Freeze();
+        Cache[key] = img;
+        return img;
+    }
+
     public static ImageSource CreateRecentStackIcon()
     {
         const string key = "__RECENT_STACK__";
@@ -189,7 +241,7 @@ public static class IconExtractor
         int count = 0;
         if (groupItem.Children is not null)
         {
-            foreach (DockItem child in groupItem.Children)
+            foreach (DockItem child in GroupItemSorter.Sort(groupItem.Children, groupItem.SortOrder))
             {
                 if (child.Type == DockItemType.Separator || child.Type == DockItemType.Group)
                 {
@@ -273,10 +325,16 @@ public static class IconExtractor
             return CreateVectorBadgeIcon("#0284C7", "#38BDF8", "WEB");
         }
 
-        // 特殊シェル・URI（Windowsの設定、PC、ネットワーク、ゴミ箱など）の視認性向上アイコン
-        if (item.TargetPath.Equals("ms-settings:", StringComparison.OrdinalIgnoreCase))
+        // Windows クイック設定 URI（ms-settings:display 等）の専用高解像度アイコン
+        if (item.TargetPath.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase) ||
+            item.TargetPath.Equals("control.exe", StringComparison.OrdinalIgnoreCase))
         {
-            return CreateVectorBadgeIcon("#1D4ED8", "#60A5FA", "SET");
+            ImageSource? quickIcon = WindowsSettingsQuickService.TryGetQuickSettingIcon(item.TargetPath);
+            if (quickIcon is not null)
+            {
+                return quickIcon;
+            }
+            return CreateWindowsSettingsIcon();
         }
 
         if (!string.IsNullOrWhiteSpace(item.Arguments))

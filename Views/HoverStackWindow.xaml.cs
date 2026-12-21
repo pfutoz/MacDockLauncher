@@ -35,6 +35,7 @@ public partial class HoverStackWindow : Window
     private readonly Action<DockItem> _onLaunchItem;
     private readonly Action? _onOpenFullView;
     private readonly string? _fullViewLabel;
+    private readonly bool _closeOnDeactivate;
     private double? _rootIconCenterXInWindow;
     private bool _isClosing;
     private bool _isAnimatedOut;
@@ -50,7 +51,8 @@ public partial class HoverStackWindow : Window
         double dockIconSize,
         Action<DockItem> onLaunchItem,
         Action? onOpenFullView = null,
-        string? fullViewLabel = null)
+        string? fullViewLabel = null,
+        bool closeOnDeactivate = false)
     {
         InitializeComponent();
         _config = config;
@@ -59,6 +61,27 @@ public partial class HoverStackWindow : Window
         _onLaunchItem = onLaunchItem;
         _onOpenFullView = onOpenFullView;
         _fullViewLabel = fullViewLabel;
+        _closeOnDeactivate = closeOnDeactivate;
+
+        if (_closeOnDeactivate)
+        {
+            ShowActivated = true;
+            Deactivated += (_, _) =>
+            {
+                if (!_isClosing && !_isAnimatedOut)
+                {
+                    _ = Dispatcher.BeginInvoke(CloseSmoothly);
+                }
+            };
+            KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    CloseSmoothly();
+                }
+            };
+        }
 
         SourceInitialized += OnSourceInitialized;
         Closing += (_, _) => _isClosing = true;
@@ -68,12 +91,14 @@ public partial class HoverStackWindow : Window
     {
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        int extraFlags = _closeOnDeactivate ? WS_EX_TOOLWINDOW : (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | extraFlags);
     }
 
     public void ShowGroupItems(DockItem groupItem, FrameworkElement anchor)
     {
-        List<FanDisplayEntry> entries = (groupItem.Children ?? new List<DockItem>())
+        List<DockItem> sorted = GroupItemSorter.Sort(groupItem.Children, groupItem.SortOrder);
+        List<FanDisplayEntry> entries = sorted
             .Select(c => new FanDisplayEntry(c, c.Title, IsActionButton: false))
             .ToList();
 
@@ -84,11 +109,30 @@ public partial class HoverStackWindow : Window
 
         if (_onOpenFullView is not null)
         {
-            entries.Add(new FanDisplayEntry(null, _fullViewLabel ?? "グリッドで開く", IsActionButton: true));
+            entries.Add(new FanDisplayEntry(null, _fullViewLabel ?? "編集ウィンドウで開く", IsActionButton: true));
         }
 
         GroupHoverStyle effectiveStyle = groupItem.HoverStyleOverride ?? _config.GroupHoverStyle;
         PopulateAndShow(entries, anchor, effectiveStyle);
+    }
+
+    public void ShowCustomItems(IReadOnlyList<DockItem> items, FrameworkElement anchor, GroupHoverStyle style)
+    {
+        List<FanDisplayEntry> entries = items
+            .Select(c => new FanDisplayEntry(c, c.Title, IsActionButton: false))
+            .ToList();
+
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        if (_onOpenFullView is not null)
+        {
+            entries.Add(new FanDisplayEntry(null, _fullViewLabel ?? "すべて開く", IsActionButton: true));
+        }
+
+        PopulateAndShow(entries, anchor, style);
     }
 
     public void ShowRecentItems(FrameworkElement anchor)
@@ -205,6 +249,10 @@ public partial class HoverStackWindow : Window
         }
         UpdateLayout();
         PositionNearAnchor(anchor);
+        if (_closeOnDeactivate)
+        {
+            Activate();
+        }
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         RootGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });

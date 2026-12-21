@@ -433,6 +433,47 @@ public class PopularWebSitesServiceTests
     }
 }
 
+public class GroupItemSorterAndWindowsSettingsTests
+{
+    [Fact]
+    public void GroupItemSorter_SortsByManualNameAscNameDescAndTypeThenName()
+    {
+        var items = new[]
+        {
+            new DockItem { Type = DockItemType.Url, Title = "YouTube", TargetPath = "https://youtube.com" },
+            new DockItem { Type = DockItemType.App, Title = "Zoom", TargetPath = "zoom.exe" },
+            new DockItem { Type = DockItemType.Folder, Title = "Docs", TargetPath = @"C:\Docs" },
+            new DockItem { Type = DockItemType.App, Title = "Chrome", TargetPath = "chrome.exe" }
+        };
+
+        var manual = GroupItemSorter.Sort(items, GroupSortOrder.Manual);
+        Assert.Equal(new[] { "YouTube", "Zoom", "Docs", "Chrome" }, manual.Select(i => i.Title).ToArray());
+
+        var asc = GroupItemSorter.Sort(items, GroupSortOrder.NameAsc);
+        Assert.Equal(new[] { "Chrome", "Docs", "YouTube", "Zoom" }, asc.Select(i => i.Title).ToArray());
+
+        var desc = GroupItemSorter.Sort(items, GroupSortOrder.NameDesc);
+        Assert.Equal(new[] { "Zoom", "YouTube", "Docs", "Chrome" }, desc.Select(i => i.Title).ToArray());
+
+        var byType = GroupItemSorter.Sort(items, GroupSortOrder.TypeThenName);
+        Assert.Equal(new[] { "Chrome", "Zoom", "Docs", "YouTube" }, byType.Select(i => i.Title).ToArray());
+    }
+
+    [Fact]
+    public void WindowsSettingsQuickService_ProvidesQuickItemsAndIcons()
+    {
+        var quickItems = WindowsSettingsQuickService.BuildQuickDockItems();
+        Assert.True(quickItems.Count >= 12);
+        Assert.Contains(quickItems, x => x.TargetPath == "ms-settings:display");
+        Assert.Contains(quickItems, x => x.TargetPath == "ms-settings:sound");
+        Assert.Contains(quickItems, x => x.TargetPath == "ms-settings:windowsupdate");
+
+        var icon = WindowsSettingsQuickService.TryGetQuickSettingIcon("ms-settings:display");
+        Assert.NotNull(icon);
+        Assert.True(icon!.IsFrozen);
+    }
+}
+
 public class RecentAndGroupTests
 {
     [Fact]

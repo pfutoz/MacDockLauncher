@@ -105,6 +105,7 @@ public partial class SettingsWindow : Window
             ShowOnDesktopCheck.IsChecked = _workingConfig.ShowOnDesktop;
             ExcludeCornersCheck.IsChecked = _workingConfig.ExcludeScreenCorners;
             GlobalHotkeyCheck.IsChecked = _workingConfig.EnableGlobalHotkey;
+            ShowWindowsSettingsCheck.IsChecked = _workingConfig.ShowWindowsSettings;
             ShowRecycleBinCheck.IsChecked = _workingConfig.ShowRecycleBin;
             ShowRecentStackCheck.IsChecked = _workingConfig.ShowRecentStack;
             MagCheck.IsChecked = _workingConfig.EnableMagnification;
@@ -796,6 +797,7 @@ public partial class SettingsWindow : Window
         _workingConfig.ShowOnDesktop = ShowOnDesktopCheck.IsChecked == true;
         _workingConfig.ExcludeScreenCorners = ExcludeCornersCheck.IsChecked == true;
         _workingConfig.EnableGlobalHotkey = GlobalHotkeyCheck.IsChecked == true;
+        _workingConfig.ShowWindowsSettings = ShowWindowsSettingsCheck.IsChecked == true;
         _workingConfig.ShowRecycleBin = ShowRecycleBinCheck.IsChecked == true;
         _workingConfig.ShowRecentStack = ShowRecentStackCheck.IsChecked == true;
         _workingConfig.EnableMagnification = MagCheck.IsChecked == true;
@@ -822,6 +824,7 @@ public partial class SettingsWindow : Window
         dst.ShowOnDesktop = src.ShowOnDesktop;
         dst.ExcludeScreenCorners = src.ExcludeScreenCorners;
         dst.EnableGlobalHotkey = src.EnableGlobalHotkey;
+        dst.ShowWindowsSettings = src.ShowWindowsSettings;
         dst.ShowRecycleBin = src.ShowRecycleBin;
         dst.ShowRecentStack = src.ShowRecentStack;
         dst.RecentMaxCount = src.RecentMaxCount;

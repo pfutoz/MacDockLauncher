@@ -412,14 +412,21 @@ public partial class DockWindow : Window
             ItemsPanel.Children.Add(iconSlot.Element);
         }
 
-        // 今のMacのDock風: 右端（下端）に区切り線＋「ごみ箱（ファイル履歴の左側）」＋「最近使ったファイル・サーバー」スタックを常設
-        if (_config.ShowRecycleBin || _config.ShowRecentStack)
+        // 今のMacのDock風: 右端（下端）に区切り線＋「Windowsの設定（右から3番目）」＋「ごみ箱（右から2番目）」＋「最近使った項目（一番右）」を常設
+        if (_config.ShowWindowsSettings || _config.ShowRecycleBin || _config.ShowRecentStack)
         {
             if (_config.Items.Count > 0)
             {
                 DockSlot divSlot = CreateStaticDividerSlot(isHorizontal);
                 _slots.Add(divSlot);
                 ItemsPanel.Children.Add(divSlot.Element);
+            }
+
+            if (_config.ShowWindowsSettings)
+            {
+                DockSlot winSetSlot = CreateWindowsSettingsSlot(isHorizontal);
+                _slots.Add(winSetSlot);
+                ItemsPanel.Children.Add(winSetSlot.Element);
             }
 
             if (_config.ShowRecycleBin)
@@ -681,6 +688,104 @@ public partial class DockWindow : Window
         return menu;
     }
 
+    private DockSlot CreateWindowsSettingsSlot(bool isHorizontal)
+    {
+        double baseSize = _layoutMetrics.EffectiveIconSize;
+        var dummyItem = new DockItem { Id = "__WINDOWS_SETTINGS__", Type = DockItemType.App, Title = "Windows の設定", TargetPath = "ms-settings:" };
+
+        var img = new Image
+        {
+            Source = IconExtractor.CreateWindowsSettingsIcon(),
+            Width = baseSize,
+            Height = baseSize,
+            Stretch = Stretch.Uniform,
+            SnapsToDevicePixels = true
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var scaleTx = new ScaleTransform(1.0, 1.0);
+        var offsetTx = new TranslateTransform(0, 0);
+        var bounceTx = new TranslateTransform(0, 0);
+        var txGroup = new TransformGroup();
+        txGroup.Children.Add(scaleTx);
+        txGroup.Children.Add(offsetTx);
+        txGroup.Children.Add(bounceTx);
+
+        var container = new Border
+        {
+            Child = img,
+            Padding = new Thickness(4),
+            Margin = isHorizontal ? new Thickness(3, 0, 3, 0) : new Thickness(0, 3, 0, 3),
+            CornerRadius = new CornerRadius(12),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = CreateStyledToolTip("Windows の設定（左クリックでよく使う設定メニュー / 右クリックで管理ツール）"),
+            RenderTransformOrigin = GetEdgeTransformOrigin(),
+            RenderTransform = txGroup,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        container.ContextMenu = BuildWindowsSettingsContextMenu();
+        container.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && container.ContextMenu is not null)
+            {
+                CloseHoverStackImmediate();
+                container.ContextMenu.PlacementTarget = container;
+                container.ContextMenu.IsOpen = true;
+                return;
+            }
+
+            if (_hoverStackWindow is { IsVisible: true } && _hoverStackWindow.AnchorKey == "__WINDOWS_SETTINGS__")
+            {
+                CloseHoverStackImmediate();
+                return;
+            }
+
+            OpenWindowsSettingsQuickStack(container);
+        };
+
+        return new DockSlot(dummyItem, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
+    }
+
+    private ContextMenu BuildWindowsSettingsContextMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
+
+        void AddQuickTool(string header, string target)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => LaunchSafely(new DockItem { Type = DockItemType.App, Title = header, TargetPath = target }, forceAdmin: false);
+            menu.Items.Add(mi);
+        }
+
+        AddQuickTool("⚙️ Windows 設定を開く", "ms-settings:");
+        AddQuickTool("🔧 コントロールパネル", "control.exe");
+        AddQuickTool("💻 デバイスマネージャー", "devmgmt.msc");
+        AddQuickTool("📊 タスクマネージャー", "taskmgr.exe");
+
+        menu.Items.Add(new Separator());
+
+        var hideWinSet = new MenuItem { Header = "👁️ DockからWindows設定を非表示" };
+        hideWinSet.Click += (_, _) =>
+        {
+            CloseHoverStackImmediate();
+            _config.ShowWindowsSettings = false;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(hideWinSet);
+
+        var openSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+        openSettings.Click += (_, _) => _openSettingsAction();
+        menu.Items.Add(openSettings);
+
+        return menu;
+    }
+
     private DockSlot CreateRecycleBinSlot(bool isHorizontal)
     {
         double baseSize = _layoutMetrics.EffectiveIconSize;
@@ -812,21 +917,8 @@ public partial class DockWindow : Window
         openBin.Click += (_, _) => RecycleBinService.OpenRecycleBin();
         menu.Items.Add(openBin);
 
-        var emptyBin = new MenuItem { Header = "ごみ箱を空にする..." };
-        emptyBin.Click += (_, _) =>
-        {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            _edgeMonitor.IsPaused = true;
-            _ = System.Threading.Tasks.Task.Run(() =>
-            {
-                RecycleBinService.EmptyRecycleBin(hwnd);
-                _ = Dispatcher.BeginInvoke(() =>
-                {
-                    _edgeMonitor.IsPaused = _isPreviewMode;
-                    RefreshRecycleBinIconAsync();
-                });
-            });
-        };
+        var emptyBin = new MenuItem { Header = "🗑️ ゴミ箱を空にする..." };
+        emptyBin.Click += (_, _) => EmptyRecycleBinSafely();
         menu.Items.Add(emptyBin);
 
         var propsBin = new MenuItem { Header = "プロパティ" };
@@ -848,6 +940,21 @@ public partial class DockWindow : Window
         menu.Items.Add(openSettings);
 
         return menu;
+    }
+
+    private void EmptyRecycleBinSafely()
+    {
+        _edgeMonitor.IsPaused = true;
+        try
+        {
+            // STA (UI) スレッド＋IntPtr.Zero で呼び出すことで Windows 標準の確認ダイアログが確実に最前面に出る
+            RecycleBinService.EmptyRecycleBin(IntPtr.Zero);
+        }
+        finally
+        {
+            _edgeMonitor.IsPaused = _isPreviewMode;
+            RefreshRecycleBinIconAsync();
+        }
     }
 
     private void RefreshRecycleBinIconAsync()
@@ -964,13 +1071,6 @@ public partial class DockWindow : Window
         container.DragLeave += ItemContainer_DragLeave;
         container.Drop += ItemContainer_Drop;
         container.AllowDrop = true;
-
-        if (item.Type == DockItemType.Group)
-        {
-            DockItem capturedGroup = item;
-            container.MouseEnter += (_, _) => ScheduleHoverStackOpen(capturedGroup.Id, () => OpenGroupHoverStack(capturedGroup, container));
-            container.MouseLeave += (_, _) => ScheduleHoverStackClose();
-        }
 
         return new DockSlot(item, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
     }
@@ -1243,8 +1343,9 @@ public partial class DockWindow : Window
             ? screen.Bounds.Width / scaleX
             : screen.Bounds.Height / scaleY;
 
-        bool hasUtilityIcons = _config.ShowRecycleBin || _config.ShowRecentStack;
+        bool hasUtilityIcons = _config.ShowWindowsSettings || _config.ShowRecycleBin || _config.ShowRecentStack;
         int iconCount = _config.Items.Count(x => x.Type != DockItemType.Separator)
+                        + (_config.ShowWindowsSettings ? 1 : 0)
                         + (_config.ShowRecycleBin ? 1 : 0)
                         + (_config.ShowRecentStack ? 1 : 0);
         int sepCount = _config.Items.Count(x => x.Type == DockItemType.Separator)
@@ -1516,12 +1617,37 @@ public partial class DockWindow : Window
         if (sender is Border border && border.Tag is DockItem item)
         {
             _dragCandidate = null;
-            CloseHoverStackImmediate();
             if (item.Type == DockItemType.Group)
             {
-                OpenGroupPopup(item, border);
+                // Ctrl+左クリックでコンテキストメニュー（表示形式・ソート設定等）を表示
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && border.ContextMenu is not null)
+                {
+                    CloseHoverStackImmediate();
+                    border.ContextMenu.PlacementTarget = border;
+                    border.ContextMenu.IsOpen = true;
+                    return;
+                }
+
+                // 同じグループが開いていればトグルで閉じる
+                if (_hoverStackWindow is { IsVisible: true } && _hoverStackWindow.AnchorKey == item.Id)
+                {
+                    CloseHoverStackImmediate();
+                    return;
+                }
+
+                CloseHoverStackImmediate();
+                if (item.Children is null || item.Children.Count == 0)
+                {
+                    OpenGroupPopup(item, border);
+                }
+                else
+                {
+                    OpenGroupClickStack(item, border);
+                }
                 return;
             }
+
+            CloseHoverStackImmediate();
 
             DockSlot? slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Element, border));
             IntPtr prevFg = ItemLauncher.CaptureCurrentForegroundWindow();
@@ -2025,7 +2151,7 @@ public partial class DockWindow : Window
 
         if (item.Type == DockItemType.Group)
         {
-            var openGrp = new MenuItem { Header = "グループを開く" };
+            var openGrp = new MenuItem { Header = "📂 編集ウィンドウで開く（追加・手動並替）" };
             openGrp.Click += (_, _) =>
             {
                 DockSlot? v = _slots.FirstOrDefault(x => x.Item?.Id == item.Id);
@@ -2040,9 +2166,9 @@ public partial class DockWindow : Window
             renameGrp.Click += (_, _) => RenameGroup(item);
             menu.Items.Add(renameGrp);
 
-            // 本家 macOS Stacks 風: グループごとに「内容の表示形式（ファン / グリッド / リスト / 自動）」を右クリックで切替
+            // 本家 macOS Stacks 風: グループごとに「内容の表示形式（ファン / グリッド / リスト / 自動）」を右クリック/Ctrl+左クリックで切替
             menu.Items.Add(new Separator());
-            menu.Items.Add(new MenuItem { Header = "内容の表示形式", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+            menu.Items.Add(new MenuItem { Header = "🎨 内容の表示形式", IsEnabled = false, FontWeight = FontWeights.SemiBold });
 
             void AddStyleChoice(string label, GroupHoverStyle? styleValue)
             {
@@ -2064,6 +2190,30 @@ public partial class DockWindow : Window
             AddStyleChoice("リスト", GroupHoverStyle.List);
             AddStyleChoice("自動（全体設定に従う）", null);
 
+            // グループごとの並び順（ソート方法）設定
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "↕ 並び順（ソート）", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+
+            void AddSortChoice(string label, GroupSortOrder orderValue)
+            {
+                var mi = new MenuItem
+                {
+                    Header = label,
+                    IsChecked = item.SortOrder == orderValue
+                };
+                mi.Click += (_, _) =>
+                {
+                    item.SortOrder = orderValue;
+                    SaveAndRefresh();
+                };
+                menu.Items.Add(mi);
+            }
+
+            AddSortChoice("手動（登録順）", GroupSortOrder.Manual);
+            AddSortChoice("名前順（A→Z / あ→ん）", GroupSortOrder.NameAsc);
+            AddSortChoice("名前逆順（Z→A / ん→あ）", GroupSortOrder.NameDesc);
+            AddSortChoice("種類別（アプリ→フォルダ→URL）", GroupSortOrder.TypeThenName);
+
             menu.Items.Add(new Separator());
 
             var delGrp = new MenuItem { Header = "グループを削除" };
@@ -2084,6 +2234,13 @@ public partial class DockWindow : Window
         var openItem = new MenuItem { Header = "開く" };
         openItem.Click += (_, _) => LaunchSafely(item, forceAdmin: false);
         menu.Items.Add(openItem);
+
+        if (item.Arguments.Contains("RecycleBinFolder", StringComparison.OrdinalIgnoreCase))
+        {
+            var emptyLegacyBin = new MenuItem { Header = "🗑️ ゴミ箱を空にする..." };
+            emptyLegacyBin.Click += (_, _) => EmptyRecycleBinSafely();
+            menu.Items.Add(emptyLegacyBin);
+        }
 
         if (item.Type == DockItemType.App)
         {
@@ -2235,6 +2392,18 @@ public partial class DockWindow : Window
             SaveAndRefresh();
         };
         menu.Items.Add(addSep);
+
+        var toggleWinSettings = new MenuItem
+        {
+            Header = "⚙️ Windowsの設定を表示",
+            IsChecked = _config.ShowWindowsSettings
+        };
+        toggleWinSettings.Click += (_, _) =>
+        {
+            _config.ShowWindowsSettings = !_config.ShowWindowsSettings;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(toggleWinSettings);
 
         var toggleRecycleBin = new MenuItem
         {
@@ -2420,11 +2589,11 @@ public partial class DockWindow : Window
         }
     }
 
-    private void OpenGroupHoverStack(DockItem groupItem, FrameworkElement anchor)
+    private void OpenGroupClickStack(DockItem groupItem, FrameworkElement anchor)
     {
         if (_activePopup is { IsVisible: true })
         {
-            return;
+            _activePopup.SafeClose();
         }
 
         CloseHoverStackImmediate();
@@ -2434,10 +2603,39 @@ public partial class DockWindow : Window
             _layoutMetrics.EffectiveIconSize,
             item => LaunchSafely(item, forceAdmin: false),
             onOpenFullView: () => OpenGroupPopup(groupItem, anchor),
-            fullViewLabel: "グリッドで開く");
-        AttachHoverStackEvents(win);
+            fullViewLabel: "編集ウィンドウで開く",
+            closeOnDeactivate: true);
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_hoverStackWindow, win))
+            {
+                _hoverStackWindow = null;
+            }
+        };
         _hoverStackWindow = win;
         win.ShowGroupItems(groupItem, anchor);
+    }
+
+    private void OpenWindowsSettingsQuickStack(FrameworkElement anchor)
+    {
+        CloseHoverStackImmediate();
+        var win = new HoverStackWindow(
+            _config,
+            "__WINDOWS_SETTINGS__",
+            _layoutMetrics.EffectiveIconSize,
+            item => LaunchSafely(item, forceAdmin: false),
+            onOpenFullView: null,
+            fullViewLabel: null,
+            closeOnDeactivate: true);
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_hoverStackWindow, win))
+            {
+                _hoverStackWindow = null;
+            }
+        };
+        _hoverStackWindow = win;
+        win.ShowCustomItems(WindowsSettingsQuickService.BuildQuickDockItems(), anchor, GroupHoverStyle.List);
     }
 
     private void OpenRecentHoverStack(FrameworkElement anchor)

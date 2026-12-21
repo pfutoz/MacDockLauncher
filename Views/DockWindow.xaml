@@ -78,7 +78,7 @@
                                ToolTip="Dockの設定を開く"
                                MouseLeftButtonUp="DockSettingsGear_MouseLeftButtonUp"/>
                     <TextBlock x:Name="DockVersionText"
-                               Text="v1.5.3"
+                               Text="v1.5.5"
                                FontSize="9.5"
                                FontWeight="SemiBold"
                                VerticalAlignment="Center"
