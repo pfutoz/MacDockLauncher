@@ -65,7 +65,10 @@ public partial class SettingsWindow : Window
 
             Forms.Screen[] screens = Forms.Screen.AllScreens;
             var monitorList = screens.Select((s, idx) =>
-                $"ディスプレイ {idx + 1}{(s.Primary ? " (メイン)" : "")} - {s.Bounds.Width}x{s.Bounds.Height}").ToList();
+            {
+                (int w, int h) = ScreenEdgeMonitor.GetMonitorNativeResolution(s);
+                return $"ディスプレイ {idx + 1}{(s.Primary ? " (メイン)" : "")} - {w}x{h}";
+            }).ToList();
             MonitorCombo.ItemsSource = monitorList;
             MonitorCombo.SelectedIndex = Math.Clamp(_workingConfig.MonitorIndex, 0, Math.Max(0, monitorList.Count - 1));
 
@@ -76,6 +79,20 @@ public partial class SettingsWindow : Window
             };
             ThemeCombo.DisplayMemberPath = nameof(EnumChoice<DockTheme>.Label);
             ThemeCombo.SelectedIndex = _workingConfig.Theme == DockTheme.LightGlass ? 1 : 0;
+
+            GroupHoverStyleCombo.ItemsSource = new[]
+            {
+                new EnumChoice<GroupHoverStyle>(GroupHoverStyle.Fan, "FAN（扇状カーブ・デフォルト）"),
+                new EnumChoice<GroupHoverStyle>(GroupHoverStyle.Grid, "グリッド（アイコン整列パネル）"),
+                new EnumChoice<GroupHoverStyle>(GroupHoverStyle.List, "リスト（Mac OS X Stacksリスト風）")
+            };
+            GroupHoverStyleCombo.DisplayMemberPath = nameof(EnumChoice<GroupHoverStyle>.Label);
+            GroupHoverStyleCombo.SelectedIndex = _workingConfig.GroupHoverStyle switch
+            {
+                GroupHoverStyle.Grid => 1,
+                GroupHoverStyle.List => 2,
+                _ => 0
+            };
 
             ShowDelaySlider.Value = _workingConfig.ShowDelayMs;
             HideDelaySlider.Value = _workingConfig.HideDelayMs;
@@ -741,6 +758,19 @@ public partial class SettingsWindow : Window
 
     private void CancelBtn_Click(object sender, RoutedEventArgs e) => Close();
 
+    /// <summary>
+    /// 設定画面を開いている間にDock側でグループ化・並び替え・追加削除された最新Itemsを
+    /// リアルタイムに取り込むことで、「適用して閉じる」でグループ化が解除されるバグを防ぐで！
+    /// </summary>
+    public void SyncItemsFromDock(List<DockItem> latestItems)
+    {
+        _workingConfig.Items = latestItems.Select(i => i.Clone()).ToList();
+        if (IsLoaded)
+        {
+            RefreshItemsList();
+        }
+    }
+
     private void SyncControlsToWorkingConfig()
     {
         if (EdgeCombo.SelectedItem is EnumChoice<DockEdge> edgeChoice)
@@ -751,6 +781,10 @@ public partial class SettingsWindow : Window
         if (ThemeCombo.SelectedItem is EnumChoice<DockTheme> themeChoice)
         {
             _workingConfig.Theme = themeChoice.Value;
+        }
+        if (GroupHoverStyleCombo.SelectedItem is EnumChoice<GroupHoverStyle> hoverChoice)
+        {
+            _workingConfig.GroupHoverStyle = hoverChoice.Value;
         }
         _workingConfig.ShowDelayMs = (int)ShowDelaySlider.Value;
         _workingConfig.HideDelayMs = (int)HideDelaySlider.Value;
@@ -792,6 +826,7 @@ public partial class SettingsWindow : Window
         dst.ShowRecentStack = src.ShowRecentStack;
         dst.RecentMaxCount = src.RecentMaxCount;
         dst.Theme = src.Theme;
+        dst.GroupHoverStyle = src.GroupHoverStyle;
         dst.BackgroundOpacity = src.BackgroundOpacity;
         dst.Items = src.Items.Select(i => i.Clone()).ToList();
     }

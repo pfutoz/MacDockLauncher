@@ -77,6 +77,12 @@ public partial class App : Application
         }
 
         _dockWindow = new DockWindow(_configService, _config, OpenSettings, ExitApplication);
+        // 設定画面を開いたままDock側でグループ化・並び替えしても消えんようにリアルタイム同期するで！
+        _dockWindow.ItemsChangedOnDock += latestItems =>
+        {
+            _config.Items = latestItems;
+            _settingsWindow?.SyncItemsFromDock(latestItems);
+        };
         _dockWindow.ShowInitialPeek();
 
         InitializeTrayIcon();

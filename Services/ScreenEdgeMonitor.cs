@@ -86,6 +86,29 @@ public sealed class ScreenEdgeMonitor : IDisposable
     }
 
     /// <summary>
+    /// Win32 EnumDisplaySettingsW を使って、DPIスケーリングに騙されへん「正真正銘のモニタ物理解像度」を取得するで！
+    /// （WinFormsの Screen.Bounds は125%環境で1920x1080が2400x1350に化けることがあるからな！）
+    /// </summary>
+    public static (int Width, int Height) GetMonitorNativeResolution(Forms.Screen screen)
+    {
+        try
+        {
+            var dm = new DEVMODEW { dmSize = (ushort)Marshal.SizeOf<DEVMODEW>() };
+            if (EnumDisplaySettingsW(screen.DeviceName, ENUM_CURRENT_SETTINGS, ref dm) &&
+                dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+            {
+                return (dm.dmPelsWidth, dm.dmPelsHeight);
+            }
+        }
+        catch
+        {
+            // 取得失敗時は Screen.Bounds へフォールバック
+        }
+
+        return (screen.Bounds.Width, screen.Bounds.Height);
+    }
+
+    /// <summary>
     /// 画面端のトリガーゾーン内かを判定します（角除外ON時は主軸両端18%を除外）。
     /// </summary>
     public static bool IsCursorInTriggerZone(
@@ -303,6 +326,49 @@ public sealed class ScreenEdgeMonitor : IDisposable
     }
 
     private const int VK_LBUTTON = 0x01;
+    private const int ENUM_CURRENT_SETTINGS = -1;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DEVMODEW
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmDeviceName;
+        public ushort dmSpecVersion;
+        public ushort dmDriverVersion;
+        public ushort dmSize;
+        public ushort dmDriverExtra;
+        public uint dmFields;
+        public int dmPositionX;
+        public int dmPositionY;
+        public uint dmDisplayOrientation;
+        public uint dmDisplayFixedOutput;
+        public short dmColor;
+        public short dmDuplex;
+        public short dmYResolution;
+        public short dmTTOption;
+        public short dmCollate;
+        public short dmFormName0;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 31)]
+        public short[] dmFormNameRest;
+        public ushort dmLogPixels;
+        public int dmBitsPerPel;
+        public int dmPelsWidth;
+        public int dmPelsHeight;
+        public uint dmDisplayFlags;
+        public uint dmDisplayFrequency;
+        public uint dmICMMethod;
+        public uint dmICMIntent;
+        public uint dmMediaType;
+        public uint dmDitherType;
+        public uint dmReserved1;
+        public uint dmReserved2;
+        public uint dmPanningWidth;
+        public uint dmPanningHeight;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplaySettingsW(string? lpszDeviceName, int iModeNum, ref DEVMODEW lpDevMode);
     private const uint GUI_INMOVESIZE = 0x00000002;
 
     [StructLayout(LayoutKind.Sequential)]

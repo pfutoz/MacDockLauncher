@@ -599,5 +599,40 @@ public class RecentAndGroupTests
             DockEdge.Top);
         Assert.True(slowSpeed < ScreenEdgeMonitor.FlickSpeedThresholdPxPerSec);
     }
+
+    [Fact]
+    public void GroupHoverStyle_DefaultsToFanAndPersistsListOrGrid()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), "hover_style_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var svc = new ConfigService(tempFile);
+            DockConfig cfg = svc.Load();
+            Assert.Equal(GroupHoverStyle.Fan, cfg.GroupHoverStyle);
+
+            cfg.GroupHoverStyle = GroupHoverStyle.List;
+            svc.Save(cfg);
+            Assert.Equal(GroupHoverStyle.List, svc.Load().GroupHoverStyle);
+
+            cfg.GroupHoverStyle = GroupHoverStyle.Grid;
+            svc.Save(cfg);
+            Assert.Equal(GroupHoverStyle.Grid, svc.Load().GroupHoverStyle);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    [Fact]
+    public void ScreenEdgeMonitor_GetMonitorNativeResolution_ReturnsValidSize()
+    {
+        var primary = ScreenEdgeMonitor.GetTargetScreen(0);
+        (int w, int h) = ScreenEdgeMonitor.GetMonitorNativeResolution(primary);
+        Assert.True(w >= 640 && h >= 480);
+    }
 }
 

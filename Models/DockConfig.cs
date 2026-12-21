@@ -27,6 +27,18 @@ public enum DockTheme
     LightGlass
 }
 
+/// <summary>グループアイコンにマウスオーバーしたときの展開スタイルを選ぶやつやで</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GroupHoverStyle
+{
+    /// <summary>macOS Fan みたいな扇状カーブで飛び出す楽しい表示（初期値やで）</summary>
+    Fan,
+    /// <summary>すりガラスパネルの中にアイコンを整列させる見やすいグリッド表示や</summary>
+    Grid,
+    /// <summary>昔のMac OS X Stacksのリストみたいに縦一列でスッと選べる実用リスト表示やで</summary>
+    List
+}
+
 /// <summary>
 /// dock_config.json にまるっと保存されるアプリ全体の設定モデルやで。
 /// </summary>
@@ -58,6 +70,8 @@ public sealed class DockConfig
     public bool EnableGlobalHotkey { get; set; } = true;
     /// <summary>すりガラス背景の配色テーマ</summary>
     public DockTheme Theme { get; set; } = DockTheme.DarkGlass;
+    /// <summary>グループアイコンをホバーしたときの展開方式（FAN / グリッド / リスト）</summary>
+    public GroupHoverStyle GroupHoverStyle { get; set; } = GroupHoverStyle.Fan;
     /// <summary>背景の透け具合（0.25〜0.98の範囲で調整できるで）</summary>
     public double BackgroundOpacity { get; set; } = 0.72;
     /// <summary>Dockの端に「ごみ箱」（Windows標準と同じ機能）を表示するかどうか</summary>

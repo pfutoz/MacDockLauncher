@@ -167,23 +167,35 @@ public partial class HoverStackWindow : Window
 
     private void PopulateAndShow(List<FanDisplayEntry> entries, FrameworkElement anchor)
     {
-        double stepY = _iconSize + 10.0;
         double availableHeight = CalculateAvailableHeightDip(anchor);
-        HoverStackLayout layout = HoverStackLayoutCalculator.Calculate(
-            entries.Count,
-            availableHeight,
-            stepY,
-            maxColumns: 5);
 
-        bool labelsOnLeft = ShouldPlaceLabelsOnLeft(anchor);
-
-        if (layout.ColumnCount == 1)
+        if (_config.GroupHoverStyle == GroupHoverStyle.List)
         {
-            BuildCurvedFan(entries, stepY, labelsOnLeft);
+            BuildMacOsListView(entries, availableHeight);
+        }
+        else if (_config.GroupHoverStyle == GroupHoverStyle.Grid)
+        {
+            BuildGridView(entries, availableHeight);
         }
         else
         {
-            BuildMultiColumnFan(entries, layout, labelsOnLeft);
+            double stepY = _iconSize + 10.0;
+            HoverStackLayout layout = HoverStackLayoutCalculator.Calculate(
+                entries.Count,
+                availableHeight,
+                stepY,
+                maxColumns: 5);
+
+            bool labelsOnLeft = ShouldPlaceLabelsOnLeft(anchor);
+
+            if (layout.ColumnCount == 1)
+            {
+                BuildCurvedFan(entries, stepY, labelsOnLeft);
+            }
+            else
+            {
+                BuildMultiColumnFan(entries, layout, labelsOnLeft);
+            }
         }
 
         if (!IsVisible)
@@ -195,6 +207,332 @@ public partial class HoverStackWindow : Window
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         RootGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+    }
+
+    /// <summary>
+    /// Mac OS X Stacks「リスト」風の縦長すりガラスパネルで描画するで！
+    /// FANより落ち着いてて、アプリ名が読みやすく一発で選べる実用派モードや。
+    /// </summary>
+    private void BuildMacOsListView(List<FanDisplayEntry> entries, double availableHeight)
+    {
+        FanCanvas.Visibility = Visibility.Collapsed;
+        FanCanvas.Children.Clear();
+        ColumnsHost.Visibility = Visibility.Visible;
+        ColumnsHost.Children.Clear();
+        _rootIconCenterXInWindow = null;
+
+        bool isLight = _config.Theme == DockTheme.LightGlass;
+        Brush panelBg = isLight
+            ? new SolidColorBrush(Color.FromArgb(238, 248, 250, 252))
+            : new SolidColorBrush(Color.FromArgb(238, 22, 30, 46));
+        Brush panelBorder = isLight
+            ? new SolidColorBrush(Color.FromArgb(145, 148, 163, 184))
+            : new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
+        Brush normalFg = isLight
+            ? new SolidColorBrush(Color.FromRgb(15, 23, 42))
+            : new SolidColorBrush(Color.FromRgb(241, 245, 249));
+        Brush hoverBg = new SolidColorBrush(Color.FromArgb(235, 37, 99, 235)); // macOS風ブルーハイライト
+        Brush sepBrush = isLight
+            ? new SolidColorBrush(Color.FromArgb(80, 148, 163, 184))
+            : new SolidColorBrush(Color.FromArgb(65, 255, 255, 255));
+
+        var listStack = new StackPanel { Orientation = Orientation.Vertical };
+
+        foreach (FanDisplayEntry entry in entries)
+        {
+            if (entry.IsActionButton && listStack.Children.Count > 0)
+            {
+                listStack.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = sepBrush,
+                    Margin = new Thickness(8, 4, 8, 4)
+                });
+            }
+
+            var rowPanel = new DockPanel { LastChildFill = true };
+            FrameworkElement iconEl;
+            if (entry.IsActionButton)
+            {
+                iconEl = new TextBlock
+                {
+                    Text = "⊞",
+                    FontSize = 15,
+                    Width = 22,
+                    TextAlignment = TextAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = normalFg,
+                    Margin = new Thickness(0, 0, 9, 0)
+                };
+            }
+            else
+            {
+                var img = new Image
+                {
+                    Source = IconExtractor.GetIcon(entry.Item!),
+                    Width = 22,
+                    Height = 22,
+                    Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 9, 0)
+                };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                if (entry.Item!.Type == DockItemType.Url && string.IsNullOrWhiteSpace(entry.Item.CustomIconPath))
+                {
+                    DockItem captured = entry.Item;
+                    _ = Task.Run(async () =>
+                    {
+                        ImageSource? fav = await IconExtractor.FetchUrlFaviconAsync(captured).ConfigureAwait(false);
+                        if (fav is not null && !_isClosing)
+                        {
+                            _ = Dispatcher.BeginInvoke(() => { if (!_isClosing) img.Source = fav; });
+                        }
+                    });
+                }
+                iconEl = img;
+            }
+
+            var textBlock = new TextBlock
+            {
+                Text = entry.Title,
+                FontSize = 12.5,
+                FontWeight = entry.IsActionButton ? FontWeights.SemiBold : FontWeights.Medium,
+                Foreground = normalFg,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            DockPanel.SetDock(iconEl, Dock.Left);
+            rowPanel.Children.Add(iconEl);
+            rowPanel.Children.Add(textBlock);
+
+            var rowBorder = new Border
+            {
+                Child = rowPanel,
+                Padding = new Thickness(9, 6, 11, 6),
+                Margin = new Thickness(0, 1, 0, 1),
+                CornerRadius = new CornerRadius(7),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = entry.Item?.TargetPath
+            };
+
+            rowBorder.MouseEnter += (_, _) =>
+            {
+                rowBorder.Background = hoverBg;
+                textBlock.Foreground = Brushes.White;
+                if (iconEl is TextBlock tb) tb.Foreground = Brushes.White;
+            };
+            rowBorder.MouseLeave += (_, _) =>
+            {
+                rowBorder.Background = Brushes.Transparent;
+                textBlock.Foreground = normalFg;
+                if (iconEl is TextBlock tb) tb.Foreground = normalFg;
+            };
+            rowBorder.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (entry.IsActionButton)
+                {
+                    SafeCloseImmediate();
+                    _onOpenFullView?.Invoke();
+                }
+                else if (entry.Item is not null)
+                {
+                    SafeCloseImmediate();
+                    _onLaunchItem(entry.Item);
+                }
+            };
+
+            listStack.Children.Add(rowBorder);
+        }
+
+        var scroll = new ScrollViewer
+        {
+            Content = listStack,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            MaxHeight = Math.Clamp(availableHeight - 32.0, 180.0, 500.0)
+        };
+
+        var frame = new Border
+        {
+            Child = scroll,
+            Width = 264,
+            Background = panelBg,
+            BorderBrush = panelBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(6),
+            Margin = new Thickness(8),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 22,
+                ShadowDepth = 6,
+                Direction = 270,
+                Opacity = 0.42,
+                Color = Colors.Black
+            }
+        };
+
+        ColumnsHost.Children.Add(frame);
+    }
+
+    /// <summary>
+    /// すりガラス角丸パネルの中にアイコン＋ラベルを整列させるグリッド表示やで！
+    /// </summary>
+    private void BuildGridView(List<FanDisplayEntry> entries, double availableHeight)
+    {
+        FanCanvas.Visibility = Visibility.Collapsed;
+        FanCanvas.Children.Clear();
+        ColumnsHost.Visibility = Visibility.Visible;
+        ColumnsHost.Children.Clear();
+        _rootIconCenterXInWindow = null;
+
+        bool isLight = _config.Theme == DockTheme.LightGlass;
+        Brush panelBg = isLight
+            ? new SolidColorBrush(Color.FromArgb(238, 248, 250, 252))
+            : new SolidColorBrush(Color.FromArgb(238, 22, 30, 46));
+        Brush panelBorder = isLight
+            ? new SolidColorBrush(Color.FromArgb(145, 148, 163, 184))
+            : new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
+        Brush normalFg = isLight
+            ? new SolidColorBrush(Color.FromRgb(15, 23, 42))
+            : new SolidColorBrush(Color.FromRgb(241, 245, 249));
+        Brush hoverBg = isLight
+            ? new SolidColorBrush(Color.FromArgb(190, 219, 234, 254))
+            : new SolidColorBrush(Color.FromArgb(75, 255, 255, 255));
+
+        int cols = Math.Clamp((int)Math.Ceiling(Math.Sqrt(entries.Count)), 2, 4);
+        const double tileW = 86.0;
+        var wrap = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Width = cols * tileW
+        };
+
+        foreach (FanDisplayEntry entry in entries)
+        {
+            var stack = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            if (entry.IsActionButton)
+            {
+                stack.Children.Add(new Border
+                {
+                    Width = 42,
+                    Height = 42,
+                    CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(Color.FromArgb(60, 56, 189, 248)),
+                    Child = new TextBlock
+                    {
+                        Text = "⊞",
+                        FontSize = 22,
+                        Foreground = normalFg,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                });
+            }
+            else
+            {
+                var img = new Image
+                {
+                    Source = IconExtractor.GetIcon(entry.Item!),
+                    Width = 42,
+                    Height = 42,
+                    Stretch = Stretch.Uniform
+                };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                if (entry.Item!.Type == DockItemType.Url && string.IsNullOrWhiteSpace(entry.Item.CustomIconPath))
+                {
+                    DockItem captured = entry.Item;
+                    _ = Task.Run(async () =>
+                    {
+                        ImageSource? fav = await IconExtractor.FetchUrlFaviconAsync(captured).ConfigureAwait(false);
+                        if (fav is not null && !_isClosing)
+                        {
+                            _ = Dispatcher.BeginInvoke(() => { if (!_isClosing) img.Source = fav; });
+                        }
+                    });
+                }
+                stack.Children.Add(img);
+            }
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = entry.Title,
+                Foreground = normalFg,
+                FontSize = 11,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = tileW - 10,
+                Margin = new Thickness(0, 5, 0, 0)
+            });
+
+            var tile = new Border
+            {
+                Width = tileW - 6,
+                Padding = new Thickness(3, 8, 3, 8),
+                Margin = new Thickness(3),
+                CornerRadius = new CornerRadius(10),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = entry.Item?.TargetPath,
+                Child = stack
+            };
+
+            tile.MouseEnter += (_, _) => tile.Background = hoverBg;
+            tile.MouseLeave += (_, _) => tile.Background = Brushes.Transparent;
+            tile.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (entry.IsActionButton)
+                {
+                    SafeCloseImmediate();
+                    _onOpenFullView?.Invoke();
+                }
+                else if (entry.Item is not null)
+                {
+                    SafeCloseImmediate();
+                    _onLaunchItem(entry.Item);
+                }
+            };
+
+            wrap.Children.Add(tile);
+        }
+
+        var scroll = new ScrollViewer
+        {
+            Content = wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            MaxHeight = Math.Clamp(availableHeight - 32.0, 200.0, 460.0)
+        };
+
+        var frame = new Border
+        {
+            Child = scroll,
+            Background = panelBg,
+            BorderBrush = panelBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(10),
+            Margin = new Thickness(8),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 22,
+                ShadowDepth = 6,
+                Direction = 270,
+                Opacity = 0.42,
+                Color = Colors.Black
+            }
+        };
+
+        ColumnsHost.Children.Add(frame);
     }
 
     /// <summary>

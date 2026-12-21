@@ -80,6 +80,9 @@ public partial class DockWindow : Window
     private RecentCenterWindow? _recentWindow;
     private HoverStackWindow? _hoverStackWindow;
     private readonly DispatcherTimer _hoverOpenTimer;
+
+    /// <summary>Dock側でグループ化・並び替え・追加削除が行われた際にApp・SettingsWindowへ最新Itemsを通知するイベントやで</summary>
+    public event Action<List<DockItem>>? ItemsChangedOnDock;
     private readonly DispatcherTimer _hoverCloseTimer;
     private readonly DispatcherTimer _updateCheckTimer;
     private string? _pendingHoverKey;
@@ -2706,6 +2709,7 @@ public partial class DockWindow : Window
     private void SaveAndRefresh()
     {
         _configService.Save(_config);
+        ItemsChangedOnDock?.Invoke(_config.Items.Select(i => i.Clone()).ToList());
         ApplyTheme();
         RebuildItems();
     }
