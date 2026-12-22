@@ -72,13 +72,20 @@ public partial class SettingsWindow : Window
             MonitorCombo.ItemsSource = monitorList;
             MonitorCombo.SelectedIndex = Math.Clamp(_workingConfig.MonitorIndex, 0, Math.Max(0, monitorList.Count - 1));
 
-            ThemeCombo.ItemsSource = new[]
+            var themeChoices = new[]
             {
-                new EnumChoice<DockTheme>(DockTheme.DarkGlass, "ダークグラス（Mac標準風）"),
-                new EnumChoice<DockTheme>(DockTheme.LightGlass, "ライトグラス（明るい半透明）")
+                new EnumChoice<DockTheme>(DockTheme.DarkGlass, "ダークグラス"),
+                new EnumChoice<DockTheme>(DockTheme.LightGlass, "ライトグラス"),
+                new EnumChoice<DockTheme>(DockTheme.ImacStrawberry, "ストロベリー"),
+                new EnumChoice<DockTheme>(DockTheme.ImacBlueberry, "ブルーベリー"),
+                new EnumChoice<DockTheme>(DockTheme.ImacTangerine, "タンジェリン"),
+                new EnumChoice<DockTheme>(DockTheme.ImacGrape, "グレープ"),
+                new EnumChoice<DockTheme>(DockTheme.ImacLime, "ライム")
             };
+            ThemeCombo.ItemsSource = themeChoices;
             ThemeCombo.DisplayMemberPath = nameof(EnumChoice<DockTheme>.Label);
-            ThemeCombo.SelectedIndex = _workingConfig.Theme == DockTheme.LightGlass ? 1 : 0;
+            int themeIdx = Array.FindIndex(themeChoices, c => c.Value == _workingConfig.Theme);
+            ThemeCombo.SelectedIndex = themeIdx >= 0 ? themeIdx : 0;
 
             GroupHoverStyleCombo.ItemsSource = new[]
             {
@@ -105,9 +112,11 @@ public partial class SettingsWindow : Window
             ShowOnDesktopCheck.IsChecked = _workingConfig.ShowOnDesktop;
             ExcludeCornersCheck.IsChecked = _workingConfig.ExcludeScreenCorners;
             GlobalHotkeyCheck.IsChecked = _workingConfig.EnableGlobalHotkey;
+            ShowStartButtonCheck.IsChecked = _workingConfig.ShowStartButton;
             ShowWindowsSettingsCheck.IsChecked = _workingConfig.ShowWindowsSettings;
             ShowRecycleBinCheck.IsChecked = _workingConfig.ShowRecycleBin;
             ShowRecentStackCheck.IsChecked = _workingConfig.ShowRecentStack;
+            ShowSystemTrayCheck.IsChecked = _workingConfig.ShowSystemTray;
             MagCheck.IsChecked = _workingConfig.EnableMagnification;
             StartupCheck.IsChecked = StartupService.IsEnabled();
             ConfigPathText.Text = $"現在の設定ファイル: {_configService.ConfigPath}";
@@ -797,9 +806,11 @@ public partial class SettingsWindow : Window
         _workingConfig.ShowOnDesktop = ShowOnDesktopCheck.IsChecked == true;
         _workingConfig.ExcludeScreenCorners = ExcludeCornersCheck.IsChecked == true;
         _workingConfig.EnableGlobalHotkey = GlobalHotkeyCheck.IsChecked == true;
+        _workingConfig.ShowStartButton = ShowStartButtonCheck.IsChecked == true;
         _workingConfig.ShowWindowsSettings = ShowWindowsSettingsCheck.IsChecked == true;
         _workingConfig.ShowRecycleBin = ShowRecycleBinCheck.IsChecked == true;
         _workingConfig.ShowRecentStack = ShowRecentStackCheck.IsChecked == true;
+        _workingConfig.ShowSystemTray = ShowSystemTrayCheck.IsChecked == true;
         _workingConfig.EnableMagnification = MagCheck.IsChecked == true;
     }
 
@@ -824,9 +835,11 @@ public partial class SettingsWindow : Window
         dst.ShowOnDesktop = src.ShowOnDesktop;
         dst.ExcludeScreenCorners = src.ExcludeScreenCorners;
         dst.EnableGlobalHotkey = src.EnableGlobalHotkey;
+        dst.ShowStartButton = src.ShowStartButton;
         dst.ShowWindowsSettings = src.ShowWindowsSettings;
         dst.ShowRecycleBin = src.ShowRecycleBin;
         dst.ShowRecentStack = src.ShowRecentStack;
+        dst.ShowSystemTray = src.ShowSystemTray;
         dst.RecentMaxCount = src.RecentMaxCount;
         dst.Theme = src.Theme;
         dst.GroupHoverStyle = src.GroupHoverStyle;

@@ -82,20 +82,19 @@ public partial class DockPopupWindow : Window
 
     private void ApplyTheme()
     {
+        PopupBorder.Background = DockThemePalette.GetPopupBackground(_config.Theme);
+        PopupBorder.BorderBrush = DockThemePalette.GetPopupBorderBrush(_config.Theme);
+
         bool isLight = _config.Theme == DockTheme.LightGlass;
         if (isLight)
         {
-            PopupBorder.Background = new SolidColorBrush(Color.FromArgb(240, 248, 250, 252));
-            PopupBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(140, 148, 163, 184));
             HeaderTitle.Foreground = new SolidColorBrush(Color.FromRgb(30, 58, 138));
             FooterHint.Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105));
         }
         else
         {
-            PopupBorder.Background = new SolidColorBrush(Color.FromArgb(238, 22, 32, 50));
-            PopupBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
             HeaderTitle.Foreground = Brushes.White;
-            FooterHint.Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+            FooterHint.Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240));
         }
     }
 

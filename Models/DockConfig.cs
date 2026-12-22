@@ -24,7 +24,17 @@ public enum DockTheme
     /// <summary>落ち着いたダーク半透明すりガラス（macOSっぽくてカッコええで）</summary>
     DarkGlass,
     /// <summary>明るい半透明すりガラス（爽やか派はこっちやな）</summary>
-    LightGlass
+    LightGlass,
+    /// <summary>2代目iMacのキャンディカラー：🍓 ストロベリー</summary>
+    ImacStrawberry,
+    /// <summary>2代目iMacのキャンディカラー：🫐 ブルーベリー</summary>
+    ImacBlueberry,
+    /// <summary>2代目iMacのキャンディカラー：🍊 タンジェリン</summary>
+    ImacTangerine,
+    /// <summary>2代目iMacのキャンディカラー：🍇 グレープ</summary>
+    ImacGrape,
+    /// <summary>2代目iMacのキャンディカラー：🍈 ライム</summary>
+    ImacLime
 }
 
 /// <summary>グループアイコンにマウスオーバーしたときの展開スタイルを選ぶやつやで</summary>
@@ -74,12 +84,16 @@ public sealed class DockConfig
     public GroupHoverStyle GroupHoverStyle { get; set; } = GroupHoverStyle.Fan;
     /// <summary>背景の透け具合（0.25〜0.98の範囲で調整できるで）</summary>
     public double BackgroundOpacity { get; set; } = 0.72;
+    /// <summary>Dockの一番左（縦配置時は一番上）に「Windowsスタートボタン」を表示するかどうか</summary>
+    public bool ShowStartButton { get; set; } = true;
     /// <summary>Dockの端（右から3番目）に「Windowsの設定」クイックハブを表示するかどうか</summary>
     public bool ShowWindowsSettings { get; set; } = true;
     /// <summary>Dockの端に「ごみ箱」（Windows標準と同じ機能）を表示するかどうか</summary>
     public bool ShowRecycleBin { get; set; } = true;
     /// <summary>Dockの端に「最近使ったファイル・サーバー」スタックを置くかどうか</summary>
     public bool ShowRecentStack { get; set; } = true;
+    /// <summary>Dockの一番右（縦配置時は一番下）に「時計・通知・クイック設定トレイ」を表示するかどうか</summary>
+    public bool ShowSystemTray { get; set; } = true;
     /// <summary>最近使った項目ウィンドウの1カテゴリあたり最大表示件数やで</summary>
     public int RecentMaxCount { get; set; } = 12;
     /// <summary>Dockに並んでるアイコン・グループ・区切り線の全リストや</summary>

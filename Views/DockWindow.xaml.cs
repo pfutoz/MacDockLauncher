@@ -85,10 +85,19 @@ public partial class DockWindow : Window
     public event Action<List<DockItem>>? ItemsChangedOnDock;
     private readonly DispatcherTimer _hoverCloseTimer;
     private readonly DispatcherTimer _updateCheckTimer;
+    private readonly DispatcherTimer _trayClockTimer;
+    private readonly DispatcherTimer _runningAppsTimer;
+    private bool _isRefreshingRunningApps;
     private string? _pendingHoverKey;
     private Action? _pendingHoverAction;
     private Image? _recycleBinImage;
     private Border? _recycleBinContainer;
+    private RotateTransform? _analogHourRot;
+    private RotateTransform? _analogMinuteRot;
+    private RotateTransform? _analogSecondRot;
+    private Border? _analogClockPill;
+    private TextBlock? _trayNetText;
+    private TextBlock? _trayBatteryText;
     private DragRemoveBadgeWindow? _dragRemoveBadge;
     private bool _dragShouldRemoveOnDrop;
     private bool _dragWasCancelled;
@@ -146,6 +155,12 @@ public partial class DockWindow : Window
         _updateCheckTimer.Tick += (_, _) => _ = CheckGitHubUpdateAsync();
         _updateCheckTimer.Start();
         _ = System.Threading.Tasks.Task.Delay(2200).ContinueWith(_ => _ = CheckGitHubUpdateAsync());
+
+        _trayClockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _trayClockTimer.Tick += (_, _) => RefreshSystemTrayStatus();
+
+        _runningAppsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _runningAppsTimer.Tick += (_, _) => RefreshRunningDotsAsync();
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -287,6 +302,13 @@ public partial class DockWindow : Window
 
         StartVSyncRendering();
         RefreshRecycleBinIconAsync();
+        RefreshRunningDotsAsync();
+        _runningAppsTimer.Start();
+        if (_config.ShowSystemTray)
+        {
+            RefreshSystemTrayStatus();
+            _trayClockTimer.Start();
+        }
     }
 
     public void HideDock()
@@ -295,6 +317,9 @@ public partial class DockWindow : Window
         {
             return;
         }
+
+        _trayClockTimer.Stop();
+        _runningAppsTimer.Stop();
 
         _isAnimatingOut = true;
         _isShown = false;
@@ -313,6 +338,8 @@ public partial class DockWindow : Window
         _hoverOpenTimer.Stop();
         _hoverCloseTimer.Stop();
         _updateCheckTimer.Stop();
+        _trayClockTimer.Stop();
+        _runningAppsTimer.Stop();
         CloseHoverStackImmediate();
         HideDragRemoveBadge();
         StopVSyncRendering();
@@ -345,11 +372,11 @@ public partial class DockWindow : Window
 
     private void ApplyTheme()
     {
-        byte alpha = (byte)Math.Round(Math.Clamp(_config.BackgroundOpacity, 0.25, 0.98) * 255);
+        DockBorder.Background = DockThemePalette.GetDockBackground(_config.Theme, _config.BackgroundOpacity);
+        DockBorder.BorderBrush = DockThemePalette.GetDockBorderBrush(_config.Theme);
+
         if (_config.Theme == DockTheme.LightGlass)
         {
-            DockBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, 248, 250, 252));
-            DockBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(120, 148, 163, 184));
             DockSettingsGear.Foreground = new SolidColorBrush(Color.FromArgb(175, 71, 85, 105));
             if (!_hasUpdateAvailable)
             {
@@ -358,12 +385,10 @@ public partial class DockWindow : Window
         }
         else
         {
-            DockBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, 22, 32, 50));
-            DockBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
-            DockSettingsGear.Foreground = new SolidColorBrush(Color.FromArgb(175, 203, 213, 225));
+            DockSettingsGear.Foreground = new SolidColorBrush(Color.FromArgb(195, 241, 245, 249));
             if (!_hasUpdateAvailable)
             {
-                DockVersionText.Foreground = new SolidColorBrush(Color.FromArgb(145, 203, 213, 225));
+                DockVersionText.Foreground = new SolidColorBrush(Color.FromArgb(175, 241, 245, 249));
             }
         }
     }
@@ -374,6 +399,12 @@ public partial class DockWindow : Window
         _slots.Clear();
         _recycleBinImage = null;
         _recycleBinContainer = null;
+        _analogHourRot = null;
+        _analogMinuteRot = null;
+        _analogSecondRot = null;
+        _analogClockPill = null;
+        _trayNetText = null;
+        _trayBatteryText = null;
 
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         ItemsPanel.Orientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical;
@@ -395,6 +426,21 @@ public partial class DockWindow : Window
             ItemsPanel.Children.Add(hint);
             ConfigureFixedCanvasWindow(isHorizontal, restItemsLength: 220.0);
             return;
+        }
+
+        // 一番左（縦配置時は一番上）: Windows スタートボタン
+        if (_config.ShowStartButton)
+        {
+            DockSlot startSlot = CreateStartButtonSlot(isHorizontal);
+            _slots.Add(startSlot);
+            ItemsPanel.Children.Add(startSlot.Element);
+
+            if (_config.Items.Count > 0 || _config.ShowWindowsSettings || _config.ShowRecycleBin || _config.ShowRecentStack || _config.ShowSystemTray)
+            {
+                DockSlot startDiv = CreateStaticDividerSlot(isHorizontal);
+                _slots.Add(startDiv);
+                ItemsPanel.Children.Add(startDiv.Element);
+            }
         }
 
         foreach (DockItem item in _config.Items)
@@ -442,6 +488,21 @@ public partial class DockWindow : Window
                 _slots.Add(recentSlot);
                 ItemsPanel.Children.Add(recentSlot.Element);
             }
+        }
+
+        // 一番右（縦配置時は一番下）: Windows 通知領域・システムトレイ（隠れトレイ▲ / ネットワーク・バッテリー / 時計・日付）
+        if (_config.ShowSystemTray)
+        {
+            if (_slots.Count > 0)
+            {
+                DockSlot trayDiv = CreateStaticDividerSlot(isHorizontal);
+                _slots.Add(trayDiv);
+                ItemsPanel.Children.Add(trayDiv.Element);
+            }
+
+            DockSlot traySlot = CreateSystemTraySlot(isHorizontal);
+            _slots.Add(traySlot);
+            ItemsPanel.Children.Add(traySlot.Element);
         }
 
         // 未拡大時の静止中心座標(RestCenter)と全体長を事前計算（フィードバック発振ゼロの要）
@@ -686,6 +747,438 @@ public partial class DockWindow : Window
         menu.Items.Add(openSettings);
 
         return menu;
+    }
+
+    private DockSlot CreateStartButtonSlot(bool isHorizontal)
+    {
+        double baseSize = _layoutMetrics.EffectiveIconSize;
+        var dummyItem = new DockItem { Id = "__START_BUTTON__", Type = DockItemType.App, Title = "スタート" };
+
+        var img = new Image
+        {
+            Source = IconExtractor.CreateStartButtonIcon(),
+            Width = baseSize,
+            Height = baseSize,
+            Stretch = Stretch.Uniform,
+            SnapsToDevicePixels = true
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var scaleTx = new ScaleTransform(1.0, 1.0);
+        var offsetTx = new TranslateTransform(0, 0);
+        var bounceTx = new TranslateTransform(0, 0);
+        var txGroup = new TransformGroup();
+        txGroup.Children.Add(scaleTx);
+        txGroup.Children.Add(offsetTx);
+        txGroup.Children.Add(bounceTx);
+
+        var container = new Border
+        {
+            Child = img,
+            Padding = new Thickness(4),
+            Margin = isHorizontal ? new Thickness(3, 0, 3, 0) : new Thickness(0, 3, 0, 3),
+            CornerRadius = new CornerRadius(12),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = CreateStyledToolTip("スタート（左クリックでスタートメニュー / 右クリックで電源・管理メニュー）"),
+            RenderTransformOrigin = GetEdgeTransformOrigin(),
+            RenderTransform = txGroup,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        container.ContextMenu = BuildStartButtonContextMenu();
+        container.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            CloseHoverStackImmediate();
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && container.ContextMenu is not null)
+            {
+                container.ContextMenu.PlacementTarget = container;
+                container.ContextMenu.IsOpen = true;
+                return;
+            }
+
+            SystemTrayStatusService.OpenStartMenu();
+        };
+
+        return new DockSlot(dummyItem, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
+    }
+
+    private ContextMenu BuildStartButtonContextMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
+
+        var openStart = new MenuItem { Header = "🪟 スタートメニューを開く" };
+        openStart.Click += (_, _) => SystemTrayStatusService.OpenStartMenu();
+        menu.Items.Add(openStart);
+
+        var openWinX = new MenuItem { Header = "⚡ クイックリンク (Win + X)" };
+        openWinX.Click += (_, _) => SystemTrayStatusService.OpenPowerUserMenu();
+        menu.Items.Add(openWinX);
+
+        var openSearch = new MenuItem { Header = "🔍 Windows 検索 (Win + S)" };
+        openSearch.Click += (_, _) => SystemTrayStatusService.OpenWindowsSearch();
+        menu.Items.Add(openSearch);
+
+        menu.Items.Add(new Separator());
+
+        var taskMgr = new MenuItem { Header = "📊 タスクマネージャー" };
+        taskMgr.Click += (_, _) => LaunchSafely(new DockItem { Type = DockItemType.App, Title = "タスクマネージャー", TargetPath = "taskmgr.exe" }, forceAdmin: false);
+        menu.Items.Add(taskMgr);
+
+        var terminal = new MenuItem { Header = "💻 ターミナル / PowerShell" };
+        terminal.Click += (_, _) => LaunchSafely(new DockItem { Type = DockItemType.App, Title = "PowerShell", TargetPath = "powershell.exe" }, forceAdmin: false);
+        menu.Items.Add(terminal);
+
+        var lockPc = new MenuItem { Header = "🔒 PC をロック" };
+        lockPc.Click += (_, _) => SystemTrayStatusService.LockPC();
+        menu.Items.Add(lockPc);
+
+        menu.Items.Add(new Separator());
+
+        var hideStart = new MenuItem { Header = "👁️ Dockからスタートボタンを非表示" };
+        hideStart.Click += (_, _) =>
+        {
+            _config.ShowStartButton = false;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(hideStart);
+
+        var openSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+        openSettings.Click += (_, _) => _openSettingsAction();
+        menu.Items.Add(openSettings);
+
+        return menu;
+    }
+
+    private DockSlot CreateSystemTraySlot(bool isHorizontal)
+    {
+        bool isLight = _config.Theme == DockTheme.LightGlass;
+        Brush fg = isLight ? new SolidColorBrush(Color.FromRgb(15, 23, 42)) : Brushes.White;
+        Brush subFg = isLight ? new SolidColorBrush(Color.FromRgb(71, 85, 105)) : new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        Brush pillHover = isLight ? new SolidColorBrush(Color.FromArgb(140, 203, 213, 225)) : new SolidColorBrush(Color.FromArgb(65, 255, 255, 255));
+
+        SystemTraySnapshot snap = SystemTrayStatusService.GetSnapshot();
+
+        var chevronBtn = CreateTrayMiniPill(
+            new TextBlock { Text = "▲", Foreground = subFg, FontSize = 10, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center },
+            "隠れているインジケーター（システムトレイ）を開く (Win + B)",
+            pillHover,
+            SystemTrayStatusService.FocusSystemTray);
+
+        _trayNetText = new TextBlock
+        {
+            Text = snap.IsNetworkConnected ? "📶" : "🚫",
+            Foreground = fg,
+            FontSize = 12.5,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _trayBatteryText = new TextBlock
+        {
+            Text = snap.BatteryText,
+            Foreground = fg,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = snap.HasBattery ? Visibility.Visible : Visibility.Collapsed
+        };
+
+        var statusStack = new StackPanel
+        {
+            Orientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        statusStack.Children.Add(_trayNetText);
+        statusStack.Children.Add(_trayBatteryText);
+
+        var quickSettingsBtn = CreateTrayMiniPill(
+            statusStack,
+            "クイック設定を開く（音量・Wi-Fi・Bluetooth）(Win + A)",
+            pillHover,
+            SystemTrayStatusService.OpenQuickSettings);
+
+        // 3. リアルタイム描画アナログ時計（クリックで通知センター＆カレンダー Win+N）
+        double dialSize = Math.Clamp(_layoutMetrics.EffectiveIconSize * 0.92, 32.0, 54.0);
+        UIElement analogClock = CreateAnalogClockFace(dialSize, isLight);
+        _analogClockPill = CreateTrayMiniPill(
+            analogClock,
+            $"{snap.ClockText}  {snap.DateText}\nクリックで通知センター・カレンダーを開く (Win + N)",
+            pillHover,
+            SystemTrayStatusService.OpenNotificationCenter);
+        _analogClockPill.Padding = new Thickness(3);
+
+        var host = new StackPanel
+        {
+            Orientation = isHorizontal ? Orientation.Horizontal : Orientation.Vertical,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        host.Children.Add(chevronBtn);
+        host.Children.Add(quickSettingsBtn);
+        host.Children.Add(_analogClockPill);
+
+        var offsetTx = new TranslateTransform(0, 0);
+        var container = new Border
+        {
+            Child = host,
+            Padding = isHorizontal ? new Thickness(4, 2, 6, 2) : new Thickness(2, 4, 2, 4),
+            Margin = isHorizontal ? new Thickness(2, 0, 4, 0) : new Thickness(0, 2, 0, 4),
+            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            RenderTransform = offsetTx,
+            ContextMenu = BuildSystemTrayContextMenu()
+        };
+
+        RefreshSystemTrayStatus();
+
+        double slotLength = isHorizontal
+            ? (snap.HasBattery ? dialSize + 106.0 : dialSize + 66.0)
+            : (snap.HasBattery ? dialSize + 64.0 : dialSize + 48.0);
+
+        return new DockSlot(null, container, isIcon: false, baseSlotLength: slotLength, new ScaleTransform(1, 1), offsetTx, new TranslateTransform(0, 0));
+    }
+
+    private UIElement CreateAnalogClockFace(double size, bool isLight)
+    {
+        double c = size / 2.0;
+        double r = c - 1.5;
+
+        Brush dialBg = isLight
+            ? new SolidColorBrush(Color.FromArgb(245, 255, 255, 255))
+            : new SolidColorBrush(Color.FromArgb(240, 15, 23, 42));
+        Brush bezelBrush = isLight
+            ? new SolidColorBrush(Color.FromArgb(190, 71, 85, 105))
+            : new SolidColorBrush(Color.FromArgb(190, 148, 163, 184));
+        Brush majorTickBrush = isLight
+            ? new SolidColorBrush(Color.FromRgb(15, 23, 42))
+            : new SolidColorBrush(Color.FromRgb(241, 245, 249));
+        Brush minorTickBrush = isLight
+            ? new SolidColorBrush(Color.FromArgb(130, 71, 85, 105))
+            : new SolidColorBrush(Color.FromArgb(130, 148, 163, 184));
+        Brush handBrush = isLight
+            ? new SolidColorBrush(Color.FromRgb(15, 23, 42))
+            : Brushes.White;
+        Brush secondBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+
+        var canvas = new Canvas
+        {
+            Width = size,
+            Height = size,
+            SnapsToDevicePixels = false
+        };
+
+        // 文字盤ベース
+        var dial = new Ellipse
+        {
+            Width = size - 2,
+            Height = size - 2,
+            Fill = dialBg,
+            Stroke = bezelBrush,
+            StrokeThickness = 1.5
+        };
+        Canvas.SetLeft(dial, 1);
+        Canvas.SetTop(dial, 1);
+        canvas.Children.Add(dial);
+
+        // 12時間分の目盛り（12・3・6・9時は太め）
+        for (int i = 0; i < 12; i++)
+        {
+            bool isQuarter = (i % 3) == 0;
+            double tickLen = isQuarter ? Math.Max(3.2, r * 0.22) : Math.Max(1.8, r * 0.12);
+            var tick = new Line
+            {
+                X1 = c,
+                Y1 = c - r + 2.2,
+                X2 = c,
+                Y2 = c - r + 2.2 + tickLen,
+                Stroke = isQuarter ? majorTickBrush : minorTickBrush,
+                StrokeThickness = isQuarter ? 1.6 : 0.9,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                RenderTransform = new RotateTransform(i * 30.0, c, c)
+            };
+            canvas.Children.Add(tick);
+        }
+
+        // 時針
+        _analogHourRot = new RotateTransform(0, c, c);
+        var hourHand = new Line
+        {
+            X1 = c,
+            Y1 = c + r * 0.12,
+            X2 = c,
+            Y2 = c - r * 0.48,
+            Stroke = handBrush,
+            StrokeThickness = Math.Max(2.0, size * 0.062),
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            RenderTransform = _analogHourRot
+        };
+        canvas.Children.Add(hourHand);
+
+        // 分針
+        _analogMinuteRot = new RotateTransform(0, c, c);
+        var minuteHand = new Line
+        {
+            X1 = c,
+            Y1 = c + r * 0.14,
+            X2 = c,
+            Y2 = c - r * 0.70,
+            Stroke = handBrush,
+            StrokeThickness = Math.Max(1.5, size * 0.044),
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            RenderTransform = _analogMinuteRot
+        };
+        canvas.Children.Add(minuteHand);
+
+        // 赤い秒針（スイス時計・macOS Clock風）
+        _analogSecondRot = new RotateTransform(0, c, c);
+        var secondHand = new Line
+        {
+            X1 = c,
+            Y1 = c + r * 0.22,
+            X2 = c,
+            Y2 = c - r * 0.76,
+            Stroke = secondBrush,
+            StrokeThickness = 1.0,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            RenderTransform = _analogSecondRot
+        };
+        canvas.Children.Add(secondHand);
+
+        // 中心ピン
+        double pin = Math.Max(3.0, size * 0.09);
+        var centerPin = new Ellipse
+        {
+            Width = pin,
+            Height = pin,
+            Fill = secondBrush
+        };
+        Canvas.SetLeft(centerPin, c - pin / 2.0);
+        Canvas.SetTop(centerPin, c - pin / 2.0);
+        canvas.Children.Add(centerPin);
+
+        return canvas;
+    }
+
+    private static Border CreateTrayMiniPill(UIElement child, string tooltip, Brush hoverBrush, Action onClick)
+    {
+        var pill = new Border
+        {
+            Child = child,
+            Padding = new Thickness(5, 4, 5, 4),
+            Margin = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            ToolTip = CreateStyledToolTip(tooltip)
+        };
+        pill.MouseEnter += (_, _) => pill.Background = hoverBrush;
+        pill.MouseLeave += (_, _) => pill.Background = Brushes.Transparent;
+        pill.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            onClick();
+        };
+        return pill;
+    }
+
+    private ContextMenu BuildSystemTrayContextMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _edgeMonitor.IsPaused = true;
+        menu.Closed += (_, _) => _edgeMonitor.IsPaused = _isPreviewMode;
+
+        var openNotif = new MenuItem { Header = "🔔 通知センター・カレンダー (Win + N)" };
+        openNotif.Click += (_, _) => SystemTrayStatusService.OpenNotificationCenter();
+        menu.Items.Add(openNotif);
+
+        var openQuick = new MenuItem { Header = "🎛 クイック設定 (Win + A)" };
+        openQuick.Click += (_, _) => SystemTrayStatusService.OpenQuickSettings();
+        menu.Items.Add(openQuick);
+
+        var openHidden = new MenuItem { Header = "▲ 隠れているインジケーター (Win + B)" };
+        openHidden.Click += (_, _) => SystemTrayStatusService.FocusSystemTray();
+        menu.Items.Add(openHidden);
+
+        menu.Items.Add(new Separator());
+
+        var dateSettings = new MenuItem { Header = "🕒 日付と時刻の設定" };
+        dateSettings.Click += (_, _) => LaunchSafely(new DockItem { Type = DockItemType.App, Title = "日付と時刻", TargetPath = "ms-settings:dateandtime" }, forceAdmin: false);
+        menu.Items.Add(dateSettings);
+
+        var netSettings = new MenuItem { Header = "📶 ネットワークとインターネット" };
+        netSettings.Click += (_, _) => LaunchSafely(new DockItem { Type = DockItemType.App, Title = "ネットワーク", TargetPath = "ms-settings:network-status" }, forceAdmin: false);
+        menu.Items.Add(netSettings);
+
+        var soundSettings = new MenuItem { Header = "🔊 サウンド設定" };
+        soundSettings.Click += (_, _) => LaunchSafely(new DockItem { Type = DockItemType.App, Title = "サウンド", TargetPath = "ms-settings:sound" }, forceAdmin: false);
+        menu.Items.Add(soundSettings);
+
+        menu.Items.Add(new Separator());
+
+        var hideTray = new MenuItem { Header = "👁️ Dockから通知領域・時計を非表示" };
+        hideTray.Click += (_, _) =>
+        {
+            _config.ShowSystemTray = false;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(hideTray);
+
+        var openSettings = new MenuItem { Header = "⚙️ Dockの設定..." };
+        openSettings.Click += (_, _) => _openSettingsAction();
+        menu.Items.Add(openSettings);
+
+        return menu;
+    }
+
+    private void RefreshSystemTrayStatus()
+    {
+        if (!_config.ShowSystemTray)
+        {
+            return;
+        }
+
+        DateTime now = DateTime.Now;
+        if (_analogHourRot is not null)
+        {
+            _analogHourRot.Angle = ((now.Hour % 12) + (now.Minute / 60.0)) * 30.0;
+        }
+        if (_analogMinuteRot is not null)
+        {
+            _analogMinuteRot.Angle = (now.Minute + (now.Second / 60.0)) * 6.0;
+        }
+        if (_analogSecondRot is not null)
+        {
+            _analogSecondRot.Angle = now.Second * 6.0;
+        }
+
+        // ネットワーク・バッテリー・ツールチップは毎5秒（または初回）更新して負荷を極小に保つ
+        if (now.Second % 5 == 0 || _analogClockPill?.ToolTip is null)
+        {
+            SystemTraySnapshot snap = SystemTrayStatusService.GetSnapshot();
+            if (_analogClockPill is not null)
+            {
+                _analogClockPill.ToolTip = CreateStyledToolTip($"{now:HH:mm:ss}  {snap.DateText}\nクリックで通知センター・カレンダーを開く (Win + N)");
+            }
+            if (_trayNetText is not null)
+            {
+                _trayNetText.Text = snap.IsNetworkConnected ? "📶" : "🚫";
+            }
+            if (_trayBatteryText is not null)
+            {
+                _trayBatteryText.Text = snap.BatteryText;
+                _trayBatteryText.Visibility = snap.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
     }
 
     private DockSlot CreateWindowsSettingsSlot(bool isHorizontal)
@@ -1047,9 +1540,51 @@ public partial class DockWindow : Window
         txGroup.Children.Add(offsetTx);
         txGroup.Children.Add(bounceTx);
 
+        var dotBrush = _config.Theme == DockTheme.LightGlass
+            ? new SolidColorBrush(Color.FromRgb(14, 116, 144))
+            : new SolidColorBrush(Color.FromRgb(125, 211, 252));
+        var runningDot = new Ellipse
+        {
+            Width = 5.0,
+            Height = 5.0,
+            Fill = dotBrush,
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 6,
+                ShadowDepth = 0,
+                Opacity = 0.85,
+                Color = _config.Theme == DockTheme.LightGlass ? Color.FromRgb(14, 116, 144) : Color.FromRgb(56, 189, 248)
+            }
+        };
+
+        switch (_config.Edge)
+        {
+            case DockEdge.Left:
+                runningDot.HorizontalAlignment = HorizontalAlignment.Left;
+                runningDot.VerticalAlignment = VerticalAlignment.Center;
+                runningDot.Margin = new Thickness(-3, 0, 0, 0);
+                break;
+            case DockEdge.Right:
+                runningDot.HorizontalAlignment = HorizontalAlignment.Right;
+                runningDot.VerticalAlignment = VerticalAlignment.Center;
+                runningDot.Margin = new Thickness(0, 0, -3, 0);
+                break;
+            default:
+                runningDot.HorizontalAlignment = HorizontalAlignment.Center;
+                runningDot.VerticalAlignment = VerticalAlignment.Bottom;
+                runningDot.Margin = new Thickness(0, 0, 0, -3);
+                break;
+        }
+
+        var iconHost = new Grid { ClipToBounds = false };
+        iconHost.Children.Add(img);
+        iconHost.Children.Add(runningDot);
+
         var container = new Border
         {
-            Child = img,
+            Child = iconHost,
             Padding = new Thickness(4),
             Margin = isHorizontal ? new Thickness(3, 0, 3, 0) : new Thickness(0, 3, 0, 3),
             CornerRadius = new CornerRadius(12),
@@ -1072,7 +1607,7 @@ public partial class DockWindow : Window
         container.Drop += ItemContainer_Drop;
         container.AllowDrop = true;
 
-        return new DockSlot(item, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx);
+        return new DockSlot(item, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx, runningDot);
     }
 
     private static ToolTip CreateStyledToolTip(string text)
@@ -1345,11 +1880,15 @@ public partial class DockWindow : Window
 
         bool hasUtilityIcons = _config.ShowWindowsSettings || _config.ShowRecycleBin || _config.ShowRecentStack;
         int iconCount = _config.Items.Count(x => x.Type != DockItemType.Separator)
+                        + (_config.ShowStartButton ? 1 : 0)
                         + (_config.ShowWindowsSettings ? 1 : 0)
                         + (_config.ShowRecycleBin ? 1 : 0)
-                        + (_config.ShowRecentStack ? 1 : 0);
+                        + (_config.ShowRecentStack ? 1 : 0)
+                        + (_config.ShowSystemTray ? 2 : 0);
         int sepCount = _config.Items.Count(x => x.Type == DockItemType.Separator)
-                       + (hasUtilityIcons && _config.Items.Count > 0 ? 1 : 0);
+                       + (_config.ShowStartButton ? 1 : 0)
+                       + (hasUtilityIcons && _config.Items.Count > 0 ? 1 : 0)
+                       + (_config.ShowSystemTray ? 1 : 0);
 
         _layoutMetrics = DockLayoutCalculator.Calculate(
             screenExtent,
@@ -1650,6 +2189,17 @@ public partial class DockWindow : Window
             CloseHoverStackImmediate();
 
             DockSlot? slot = _slots.FirstOrDefault(s => ReferenceEquals(s.Element, border));
+
+            // すでに起動中のアプリはクリックで前面表示・最小化から復元（Shift+クリック時は新規起動）
+            if (item.Type == DockItemType.App &&
+                !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) &&
+                slot is not null &&
+                slot.RunningHwnd != IntPtr.Zero &&
+                RunningAppDetector.TryActivateWindow(slot.RunningHwnd))
+            {
+                return;
+            }
+
             IntPtr prevFg = ItemLauncher.CaptureCurrentForegroundWindow();
             if (slot is not null)
             {
@@ -2393,6 +2943,18 @@ public partial class DockWindow : Window
         };
         menu.Items.Add(addSep);
 
+        var toggleStartBtn = new MenuItem
+        {
+            Header = "🪟 スタートボタンを表示",
+            IsChecked = _config.ShowStartButton
+        };
+        toggleStartBtn.Click += (_, _) =>
+        {
+            _config.ShowStartButton = !_config.ShowStartButton;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(toggleStartBtn);
+
         var toggleWinSettings = new MenuItem
         {
             Header = "⚙️ Windowsの設定を表示",
@@ -2428,6 +2990,18 @@ public partial class DockWindow : Window
             SaveAndRefresh();
         };
         menu.Items.Add(toggleRecent);
+
+        var toggleTray = new MenuItem
+        {
+            Header = "🔔 通知領域・時計を表示",
+            IsChecked = _config.ShowSystemTray
+        };
+        toggleTray.Click += (_, _) =>
+        {
+            _config.ShowSystemTray = !_config.ShowSystemTray;
+            SaveAndRefresh();
+        };
+        menu.Items.Add(toggleTray);
 
         menu.Items.Add(new Separator());
 
@@ -2934,6 +3508,48 @@ public partial class DockWindow : Window
         ItemsChangedOnDock?.Invoke(_config.Items.Select(i => i.Clone()).ToList());
         ApplyTheme();
         RebuildItems();
+        RefreshRunningDotsAsync();
+    }
+
+    private void RefreshRunningDotsAsync()
+    {
+        if (_isRefreshingRunningApps || _slots.Count == 0)
+        {
+            return;
+        }
+
+        _isRefreshingRunningApps = true;
+        _ = System.Threading.Tasks.Task.Run(RunningAppDetector.CaptureSnapshot)
+            .ContinueWith(t =>
+            {
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    try
+                    {
+                        if (t.IsFaulted || t.Result is null)
+                        {
+                            return;
+                        }
+
+                        RunningAppSnapshot snap = t.Result;
+                        foreach (DockSlot slot in _slots)
+                        {
+                            if (slot.Item is null || slot.RunningDot is null)
+                            {
+                                continue;
+                            }
+
+                            bool running = RunningAppDetector.IsItemRunning(slot.Item, snap, out IntPtr hwnd);
+                            slot.RunningHwnd = running ? hwnd : IntPtr.Zero;
+                            slot.RunningDot.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+                        }
+                    }
+                    finally
+                    {
+                        _isRefreshingRunningApps = false;
+                    }
+                });
+            });
     }
 
     private sealed class DockSlot
@@ -2947,6 +3563,8 @@ public partial class DockWindow : Window
         public ScaleTransform ScaleTransform { get; }
         public TranslateTransform OffsetTransform { get; }
         public TranslateTransform BounceTransform { get; }
+        public Ellipse? RunningDot { get; }
+        public IntPtr RunningHwnd { get; set; }
 
         public DockSlot(
             DockItem? item,
@@ -2955,7 +3573,8 @@ public partial class DockWindow : Window
             double baseSlotLength,
             ScaleTransform scaleTransform,
             TranslateTransform offsetTransform,
-            TranslateTransform bounceTransform)
+            TranslateTransform bounceTransform,
+            Ellipse? runningDot = null)
         {
             Item = item;
             Element = element;
@@ -2964,6 +3583,7 @@ public partial class DockWindow : Window
             ScaleTransform = scaleTransform;
             OffsetTransform = offsetTransform;
             BounceTransform = bounceTransform;
+            RunningDot = runningDot;
         }
     }
 

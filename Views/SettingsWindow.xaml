@@ -81,9 +81,11 @@
                         <CheckBox x:Name="ShowOnDesktopCheck" Content="🖥️ Windows起動直後・デスクトップ表示中は自動でDockを表示する" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
                         <CheckBox x:Name="ExcludeCornersCheck" Content="🛡️ 誤爆ガード（左右の角18%を除外＆ウィンドウ移動中は出現を抑止）" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
                         <CheckBox x:Name="GlobalHotkeyCheck" Content="🎯 グローバルホットキー（Ctrl + Shift + D）でどこからでも瞬間召喚" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ShowStartButtonCheck" Content="🪟 Dockの一番左に「スタートボタン」を表示する" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
                         <CheckBox x:Name="ShowWindowsSettingsCheck" Content="⚙️ Dockの端（右から3番目）に「Windowsの設定」クイックハブを表示する" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
                         <CheckBox x:Name="ShowRecycleBinCheck" Content="🗑️ Dockの端に「ごみ箱」（Windows標準と同一機能）を表示する" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
-                        <CheckBox x:Name="ShowRecentStackCheck" Content="Dockの端に「最近使ったファイル・サーバー」スタックを表示する（Mac風）" Margin="0,0,0,18" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ShowRecentStackCheck" Content="Dockの端に「最近使ったファイル・サーバー」スタックを表示する（Mac風）" Margin="0,0,0,6" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
+                        <CheckBox x:Name="ShowSystemTrayCheck" Content="🔔 Dockの一番右に「通知領域・時計・クイック設定」を表示する" Margin="0,0,0,18" Checked="PreviewSetting_Changed" Unchecked="PreviewSetting_Changed"/>
 
                         <Separator Margin="0,0,0,14"/>
                         <TextBlock Text="Mac Dock風 外観とアニメーション" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,0,0,10"/>

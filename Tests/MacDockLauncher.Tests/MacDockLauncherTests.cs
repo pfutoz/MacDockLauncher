@@ -472,6 +472,55 @@ public class GroupItemSorterAndWindowsSettingsTests
         Assert.NotNull(icon);
         Assert.True(icon!.IsFrozen);
     }
+
+    [Fact]
+    public void SystemTrayStatusService_FormatsClockDateBattery_AndCreatesStartIcon()
+    {
+        var dt = new DateTime(2026, 12, 22, 23, 8, 0);
+        Assert.Equal("23:08", SystemTrayStatusService.FormatClockText(dt));
+        Assert.Equal("12/22(火)", SystemTrayStatusService.FormatDateText(dt));
+        Assert.Equal(string.Empty, SystemTrayStatusService.FormatBatteryText(hasBattery: false, percent: 100, isCharging: false));
+        Assert.Equal("🔋85%", SystemTrayStatusService.FormatBatteryText(hasBattery: true, percent: 85, isCharging: false));
+        Assert.Equal("⚡92%", SystemTrayStatusService.FormatBatteryText(hasBattery: true, percent: 92, isCharging: true));
+
+        var startIcon = IconExtractor.CreateStartButtonIcon();
+        Assert.NotNull(startIcon);
+        Assert.True(startIcon.IsFrozen);
+    }
+
+    [Fact]
+    public void RunningAppDetector_MatchesRunningAppsAndGroups()
+    {
+        var snap = new RunningAppSnapshot(
+            new System.Collections.Generic.Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["chrome"] = new IntPtr(1234),
+                ["code"] = new IntPtr(5678)
+            },
+            hasExplorerFolderWindow: false);
+
+        var chromeItem = new DockItem { Type = DockItemType.App, Title = "Chrome", TargetPath = @"C:\Program Files\Google\Chrome\Application\chrome.exe" };
+        var notepadItem = new DockItem { Type = DockItemType.App, Title = "メモ帳", TargetPath = @"C:\Windows\notepad.exe" };
+        var explorerItem = new DockItem { Type = DockItemType.App, Title = "Explorer", TargetPath = @"C:\Windows\explorer.exe" };
+        var groupWithRunning = new DockItem { Type = DockItemType.Group, Title = "開発", Children = { notepadItem, new DockItem { Type = DockItemType.App, Title = "VSCode", TargetPath = @"C:\code.exe" } } };
+
+        Assert.True(RunningAppDetector.IsItemRunning(chromeItem, snap, out IntPtr hwnd));
+        Assert.Equal(new IntPtr(1234), hwnd);
+        Assert.False(RunningAppDetector.IsItemRunning(notepadItem, snap, out _));
+        Assert.False(RunningAppDetector.IsItemRunning(explorerItem, snap, out _));
+        Assert.True(RunningAppDetector.IsItemRunning(groupWithRunning, snap, out _));
+    }
+
+    [Fact]
+    public void DockThemePalette_ProvidesBrushesForAllThemesIncludingImac5Colors()
+    {
+        foreach (DockTheme theme in Enum.GetValues<DockTheme>())
+        {
+            Assert.NotNull(DockThemePalette.GetDockBackground(theme, 0.78));
+            Assert.NotNull(DockThemePalette.GetDockBorderBrush(theme));
+            Assert.NotNull(DockThemePalette.GetPopupBackground(theme));
+        }
+    }
 }
 
 public class RecentAndGroupTests

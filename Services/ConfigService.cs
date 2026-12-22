@@ -102,9 +102,11 @@ public sealed class ConfigService
             AlwaysVisible = false,
             Theme = DockTheme.DarkGlass,
             BackgroundOpacity = 0.75,
+            ShowStartButton = true,
             ShowWindowsSettings = true,
             ShowRecycleBin = true,
             ShowRecentStack = true,
+            ShowSystemTray = true,
             RecentMaxCount = 12,
             Items = DefaultPresetService.BuildDefaultItems()
         };

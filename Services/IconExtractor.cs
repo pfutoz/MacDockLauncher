@@ -116,6 +116,50 @@ public static class IconExtractor
         return null;
     }
 
+    public static ImageSource CreateStartButtonIcon()
+    {
+        const string key = "__WINDOWS_START_BUTTON__";
+        if (Cache.TryGetValue(key, out ImageSource? cached))
+        {
+            return cached;
+        }
+
+        var group = new DrawingGroup();
+
+        // Windows 11 風の鮮やかなブルー角丸ベース
+        var bgBrush = new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString("#38BDF8"),
+            (Color)ColorConverter.ConvertFromString("#0284C7"),
+            45.0);
+        group.Children.Add(new GeometryDrawing(
+            bgBrush,
+            new Pen(new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), 1.5),
+            new RectangleGeometry(new Rect(4, 4, 56, 56), 15, 15)));
+
+        // 上部のガラス光沢
+        var gloss = new LinearGradientBrush(
+            Color.FromArgb(80, 255, 255, 255),
+            Color.FromArgb(0, 255, 255, 255),
+            90.0);
+        group.Children.Add(new GeometryDrawing(
+            gloss,
+            null,
+            new RectangleGeometry(new Rect(6, 6, 52, 26), 13, 13)));
+
+        // Windows 11 風の 4 ペインロゴ
+        var panes = new GeometryGroup();
+        panes.Children.Add(new RectangleGeometry(new Rect(17, 17, 13.5, 13.5), 2.5, 2.5));
+        panes.Children.Add(new RectangleGeometry(new Rect(33.5, 17, 13.5, 13.5), 2.5, 2.5));
+        panes.Children.Add(new RectangleGeometry(new Rect(17, 33.5, 13.5, 13.5), 2.5, 2.5));
+        panes.Children.Add(new RectangleGeometry(new Rect(33.5, 33.5, 13.5, 13.5), 2.5, 2.5));
+        group.Children.Add(new GeometryDrawing(Brushes.White, null, panes));
+
+        var img = new DrawingImage(group);
+        img.Freeze();
+        Cache[key] = img;
+        return img;
+    }
+
     public static ImageSource CreateWindowsSettingsIcon()
     {
         const string key = "__WINDOWS_SETTINGS_HUB__";
