@@ -29,7 +29,7 @@ public static class IconExtractor
             return CreateGroupIcon(item);
         }
 
-        string cacheKey = $"{item.Type}|{item.CustomIconPath}|{item.TargetPath}|{item.Arguments}";
+        string cacheKey = $"{item.Type}|{item.CustomIconPath}|{item.TargetPath}|{item.Arguments}|{item.FolderColor}|{item.FolderShape}";
         if (Cache.TryGetValue(cacheKey, out ImageSource? cached))
         {
             return cached;
@@ -332,7 +332,7 @@ public static class IconExtractor
         ImageSource? fetched = await FaviconService.FetchAndCacheAsync(item.TargetPath, minPx).ConfigureAwait(false);
         if (fetched is not null)
         {
-            string cacheKey = $"{item.Type}|{item.CustomIconPath}|{item.TargetPath}|{item.Arguments}";
+            string cacheKey = $"{item.Type}|{item.CustomIconPath}|{item.TargetPath}|{item.Arguments}|{item.FolderColor}|{item.FolderShape}";
             Cache[cacheKey] = fetched;
         }
 
@@ -348,6 +348,13 @@ public static class IconExtractor
             {
                 return custom;
             }
+        }
+
+        // フォルダショートカットで色または形・図案がカスタム設定されとる場合はベクター描画するで
+        if (item.Type == DockItemType.Folder &&
+            (item.FolderShape != FolderIconShape.SystemDefault || item.FolderColor != IconCandyColor.None))
+        {
+            return FolderIconRenderer.RenderFolderIcon(item.FolderShape, item.FolderColor);
         }
 
         if (item.Type == DockItemType.Url)

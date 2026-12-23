@@ -724,5 +724,90 @@ public class RecentAndGroupTests
         (int w, int h) = ScreenEdgeMonitor.GetMonitorNativeResolution(primary);
         Assert.True(w >= 640 && h >= 480);
     }
+
+    [Fact]
+    public void UpdateCheckService_GetCurrentVersionDisplay_ReturnsV200()
+    {
+        Assert.Equal("v2.00", UpdateCheckService.GetCurrentVersionDisplay());
+    }
+
+    [Fact]
+    public void FolderIconRenderer_RendersAllShapesAndColors_AndLabelsAreClean()
+    {
+        // 既存色＋2代目iMac 5色の背景色選択肢に括弧や絵文字が含まれないことを検証
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.DarkGlass);
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.LightGlass);
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.Strawberry);
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.Blueberry);
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.Tangerine);
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.Grape);
+        Assert.Contains(FolderIconRenderer.IconBackgroundChoices, c => c.Value == IconCandyColor.Lime);
+
+        foreach (var (_, label) in FolderIconRenderer.IconBackgroundChoices)
+        {
+            Assert.DoesNotContain("(", label);
+            Assert.DoesNotContain("（", label);
+        }
+
+        foreach (var (color, _) in FolderIconRenderer.FolderColorChoices)
+        {
+            Assert.NotNull(FolderIconRenderer.GetIconBackgroundBrush(color));
+            Assert.NotNull(FolderIconRenderer.GetIconBorderBrush(color));
+            foreach (var (shape, _) in FolderIconRenderer.FolderShapeChoices)
+            {
+                var img = FolderIconRenderer.RenderFolderIcon(shape, color);
+                Assert.NotNull(img);
+                Assert.True(img.IsFrozen);
+            }
+        }
+    }
+
+    [Fact]
+    public void ConfigService_RoundTripsV200IconBackgroundAndFolderCustomization()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), "v200_cfg_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var svc = new ConfigService(tempFile);
+            var cfg = new DockConfig
+            {
+                DefaultIconBackground = IconCandyColor.Blueberry,
+                Items =
+                {
+                    new DockItem
+                    {
+                        Type = DockItemType.Folder,
+                        Title = "共有書類",
+                        TargetPath = @"C:\Shared\Docs",
+                        IconBackgroundColor = IconCandyColor.Strawberry,
+                        FolderColor = IconCandyColor.Tangerine,
+                        FolderShape = FolderIconShape.Documents
+                    }
+                }
+            };
+
+            svc.Save(cfg);
+            DockConfig loaded = svc.Load();
+
+            Assert.Equal(IconCandyColor.Blueberry, loaded.DefaultIconBackground);
+            Assert.Single(loaded.Items);
+            DockItem folder = loaded.Items[0];
+            Assert.Equal(IconCandyColor.Strawberry, folder.IconBackgroundColor);
+            Assert.Equal(IconCandyColor.Tangerine, folder.FolderColor);
+            Assert.Equal(FolderIconShape.Documents, folder.FolderShape);
+
+            DockItem cloned = folder.Clone();
+            Assert.Equal(folder.IconBackgroundColor, cloned.IconBackgroundColor);
+            Assert.Equal(folder.FolderColor, cloned.FolderColor);
+            Assert.Equal(folder.FolderShape, cloned.FolderShape);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
 }
 

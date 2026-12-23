@@ -87,6 +87,14 @@ public partial class SettingsWindow : Window
             int themeIdx = Array.FindIndex(themeChoices, c => c.Value == _workingConfig.Theme);
             ThemeCombo.SelectedIndex = themeIdx >= 0 ? themeIdx : 0;
 
+            var iconBgChoices = FolderIconRenderer.IconBackgroundChoices
+                .Select(c => new EnumChoice<IconCandyColor>(c.Value, c.Label))
+                .ToArray();
+            IconBgCombo.ItemsSource = iconBgChoices;
+            IconBgCombo.DisplayMemberPath = nameof(EnumChoice<IconCandyColor>.Label);
+            int iconBgIdx = Array.FindIndex(iconBgChoices, c => c.Value == _workingConfig.DefaultIconBackground);
+            IconBgCombo.SelectedIndex = iconBgIdx >= 0 ? iconBgIdx : 0;
+
             GroupHoverStyleCombo.ItemsSource = new[]
             {
                 new EnumChoice<GroupHoverStyle>(GroupHoverStyle.Fan, "FAN（扇状カーブ・デフォルト）"),
@@ -792,6 +800,10 @@ public partial class SettingsWindow : Window
         {
             _workingConfig.Theme = themeChoice.Value;
         }
+        if (IconBgCombo.SelectedItem is EnumChoice<IconCandyColor> iconBgChoice)
+        {
+            _workingConfig.DefaultIconBackground = iconBgChoice.Value;
+        }
         if (GroupHoverStyleCombo.SelectedItem is EnumChoice<GroupHoverStyle> hoverChoice)
         {
             _workingConfig.GroupHoverStyle = hoverChoice.Value;
@@ -842,6 +854,7 @@ public partial class SettingsWindow : Window
         dst.ShowSystemTray = src.ShowSystemTray;
         dst.RecentMaxCount = src.RecentMaxCount;
         dst.Theme = src.Theme;
+        dst.DefaultIconBackground = src.DefaultIconBackground;
         dst.GroupHoverStyle = src.GroupHoverStyle;
         dst.BackgroundOpacity = src.BackgroundOpacity;
         dst.Items = src.Items.Select(i => i.Clone()).ToList();

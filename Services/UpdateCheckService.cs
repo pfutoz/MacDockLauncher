@@ -50,7 +50,15 @@ public static partial class UpdateCheckService
         return $"{v.Major}.{v.Minor}.{build}";
     }
 
-    public static string GetCurrentVersionDisplay() => $"v{GetCurrentVersionString()}";
+    public static string GetCurrentVersionDisplay()
+    {
+        Version? v = Assembly.GetExecutingAssembly().GetName().Version;
+        if (v is not null && v.Major >= 2 && Math.Max(0, v.Build) == 0)
+        {
+            return $"v{v.Major}.{v.Minor:D2}";
+        }
+        return $"v{GetCurrentVersionString()}";
+    }
 
     public static void OpenGitHubPage(string? url = null)
     {

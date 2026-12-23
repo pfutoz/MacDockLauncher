@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="アイテムの編集"
         Icon="pack://application:,,,/Assets/app_icon.png"
-        Width="480"
+        Width="520"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
@@ -18,9 +18,13 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="110"/>
+            <ColumnDefinition Width="120"/>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
@@ -32,7 +36,7 @@
         <TextBox x:Name="TitleBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4"/>
 
         <TextBlock Grid.Row="2" Grid.Column="0" Text="パス / URL" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
-        <TextBox x:Name="PathBox" Grid.Row="2" Grid.Column="1" Margin="0,0,6,10" Padding="6,4"/>
+        <TextBox x:Name="PathBox" Grid.Row="2" Grid.Column="1" Margin="0,0,6,10" Padding="6,4" TextChanged="PreviewInput_Changed"/>
         <Button x:Name="BrowsePathBtn" Grid.Row="2" Grid.Column="2" Content="参照..." Margin="0,0,0,10" Style="{StaticResource ModernButton}" Click="BrowsePathBtn_Click"/>
 
         <TextBlock Grid.Row="3" Grid.Column="0" Text="起動引数" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
@@ -42,15 +46,43 @@
         <TextBox x:Name="WorkDirBox" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4"/>
 
         <TextBlock Grid.Row="5" Grid.Column="0" Text="カスタムアイコン" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
-        <TextBox x:Name="IconBox" Grid.Row="5" Grid.Column="1" Margin="0,0,6,10" Padding="6,4"/>
+        <TextBox x:Name="IconBox" Grid.Row="5" Grid.Column="1" Margin="0,0,6,10" Padding="6,4" TextChanged="PreviewInput_Changed"/>
         <Button Grid.Row="5" Grid.Column="2" Content="選択..." Margin="0,0,0,10" Style="{StaticResource ModernButton}" Click="BrowseIconBtn_Click"/>
 
-        <CheckBox x:Name="AdminCheck" Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Content="管理者として実行する (RunAs)" Margin="0,2,0,16"/>
+        <TextBlock Grid.Row="6" Grid.Column="0" Text="アイコン背景色" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <ComboBox x:Name="IconBgCombo" Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4" SelectionChanged="PreviewInput_Changed"/>
 
-        <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right">
+        <TextBlock x:Name="FolderColorLabel" Grid.Row="7" Grid.Column="0" Text="フォルダの色" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <ComboBox x:Name="FolderColorCombo" Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4" SelectionChanged="PreviewInput_Changed"/>
+
+        <TextBlock x:Name="FolderShapeLabel" Grid.Row="8" Grid.Column="0" Text="フォルダの形・図案" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <ComboBox x:Name="FolderShapeCombo" Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="6,4" SelectionChanged="PreviewInput_Changed"/>
+
+        <TextBlock Grid.Row="9" Grid.Column="0" Text="プレビュー" VerticalAlignment="Center" Margin="0,0,8,10" FontWeight="SemiBold"/>
+        <Border Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="2"
+                Background="#1E293B"
+                CornerRadius="12"
+                Padding="12,8"
+                Margin="0,0,0,10"
+                HorizontalAlignment="Left">
+            <Border x:Name="PreviewSlotBorder"
+                    Padding="5"
+                    CornerRadius="12"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <Image x:Name="PreviewIconImage"
+                       Width="48"
+                       Height="48"
+                       Stretch="Uniform"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Border>
+        </Border>
+
+        <CheckBox x:Name="AdminCheck" Grid.Row="10" Grid.Column="1" Grid.ColumnSpan="2" Content="管理者として実行する (RunAs)" Margin="0,2,0,16"/>
+
+        <StackPanel Grid.Row="11" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="キャンセル" Margin="0,0,8,0" Style="{StaticResource ModernButton}" IsCancel="True"/>
             <Button Content="保存" Style="{StaticResource PrimaryButton}" IsDefault="True" Click="SaveBtn_Click"/>
         </StackPanel>
     </Grid>
 </Window>
-

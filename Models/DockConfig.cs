@@ -37,6 +37,40 @@ public enum DockTheme
     ImacLime
 }
 
+/// <summary>アイコン背景およびフォルダ色に使えるカラー定義やで（絵文字・カッコ解説なしのシンプル表記）</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum IconCandyColor
+{
+    None,
+    DarkGlass,
+    LightGlass,
+    Strawberry,
+    Blueberry,
+    Tangerine,
+    Grape,
+    Lime,
+    Gold,
+    Slate
+}
+
+/// <summary>ディレクトリ（フォルダ）ショートカットのアイコン図案やで（フリー素材ベースのクリーンベクター）</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum FolderIconShape
+{
+    SystemDefault,
+    ClassicFolder,
+    RoundedFolder,
+    Documents,
+    Cloud,
+    Gear,
+    Star,
+    Download,
+    Image,
+    Code,
+    Music,
+    Archive
+}
+
 /// <summary>グループアイコンにマウスオーバーしたときの展開スタイルを選ぶやつやで</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum GroupHoverStyle
@@ -80,6 +114,8 @@ public sealed class DockConfig
     public bool EnableGlobalHotkey { get; set; } = true;
     /// <summary>すりガラス背景の配色テーマ</summary>
     public DockTheme Theme { get; set; } = DockTheme.DarkGlass;
+    /// <summary>全アイコン共通の背景カラー（個別に指定してへんアイコンに効くで）</summary>
+    public IconCandyColor DefaultIconBackground { get; set; } = IconCandyColor.None;
     /// <summary>グループアイコンをホバーしたときの展開方式（FAN / グリッド / リスト）</summary>
     public GroupHoverStyle GroupHoverStyle { get; set; } = GroupHoverStyle.Fan;
     /// <summary>背景の透け具合（0.25〜0.98の範囲で調整できるで）</summary>

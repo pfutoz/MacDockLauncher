@@ -1588,15 +1588,19 @@ public partial class DockWindow : Window
             Padding = new Thickness(4),
             Margin = isHorizontal ? new Thickness(3, 0, 3, 0) : new Thickness(0, 3, 0, 3),
             CornerRadius = new CornerRadius(12),
-            Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
             Tag = item,
-            ToolTip = CreateStyledToolTip(item.Title),
+            ToolTip = CreateTwoStageToolTip(item.Title, item.TargetPath),
             RenderTransformOrigin = GetEdgeTransformOrigin(),
             RenderTransform = txGroup,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+        ApplyIconSlotBackground(container, item);
+        // ツールチップ表示までの待機時間を標準(400ms)の約1/3(130ms)に短縮し、長めホバーでフルパスも出るで！
+        ToolTipService.SetInitialShowDelay(container, 130);
+        ToolTipService.SetBetweenShowDelay(container, 60);
+        ToolTipService.SetShowDuration(container, 15000);
 
         container.ContextMenu = BuildItemContextMenu(item);
         container.PreviewMouseLeftButtonDown += ItemContainer_PreviewMouseLeftButtonDown;
@@ -1608,6 +1612,14 @@ public partial class DockWindow : Window
         container.AllowDrop = true;
 
         return new DockSlot(item, container, isIcon: true, baseSlotLength: baseSize + 14.0, scaleTx, offsetTx, bounceTx, runningDot);
+    }
+
+    private void ApplyIconSlotBackground(Border container, DockItem item)
+    {
+        IconCandyColor effectiveBg = item.IconBackgroundColor ?? _config.DefaultIconBackground;
+        container.Background = FolderIconRenderer.GetIconBackgroundBrush(effectiveBg);
+        container.BorderBrush = FolderIconRenderer.GetIconBorderBrush(effectiveBg);
+        container.BorderThickness = effectiveBg == IconCandyColor.None ? new Thickness(0) : new Thickness(1.0);
     }
 
     private static ToolTip CreateStyledToolTip(string text)
@@ -1623,6 +1635,76 @@ public partial class DockWindow : Window
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold
         };
+    }
+
+    /// <summary>
+    /// 2段階ツールチップを生成するで！
+    /// 1段階目(130ms後): タイトルをサッと表示。
+    /// 2段階目(そのまま650msホバー): 下にフルパス（TargetPath）を展開表示する賢い仕様やで。
+    /// </summary>
+    private static ToolTip CreateTwoStageToolTip(string title, string? fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath) ||
+            string.Equals(title?.Trim(), fullPath.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return CreateStyledToolTip(title ?? string.Empty);
+        }
+
+        var titleBlock = new TextBlock
+        {
+            Text = title ?? string.Empty,
+            Foreground = Brushes.White,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold
+        };
+
+        var pathBlock = new TextBlock
+        {
+            Text = fullPath,
+            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+            FontSize = 11.0,
+            FontWeight = FontWeights.Normal,
+            Margin = new Thickness(0, 3, 0, 0),
+            MaxWidth = 440,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+
+        var panel = new StackPanel { Orientation = Orientation.Vertical };
+        panel.Children.Add(titleBlock);
+        panel.Children.Add(pathBlock);
+
+        var tip = new ToolTip
+        {
+            Content = panel,
+            Background = new SolidColorBrush(Color.FromArgb(240, 15, 23, 42)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 6, 10, 6)
+        };
+
+        var expandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        expandTimer.Tick += (_, _) =>
+        {
+            expandTimer.Stop();
+            pathBlock.Visibility = Visibility.Visible;
+        };
+
+        tip.Opened += (_, _) =>
+        {
+            pathBlock.Visibility = Visibility.Collapsed;
+            expandTimer.Stop();
+            expandTimer.Start();
+        };
+
+        tip.Closed += (_, _) =>
+        {
+            expandTimer.Stop();
+            pathBlock.Visibility = Visibility.Collapsed;
+        };
+
+        return tip;
     }
 
     /// <summary>
@@ -2459,9 +2541,16 @@ public partial class DockWindow : Window
     {
         if (_dropHighlightBorder is not null)
         {
-            _dropHighlightBorder.Background = Brushes.Transparent;
-            _dropHighlightBorder.BorderBrush = Brushes.Transparent;
-            _dropHighlightBorder.BorderThickness = new Thickness(0);
+            if (_dropHighlightBorder.Tag is DockItem item)
+            {
+                ApplyIconSlotBackground(_dropHighlightBorder, item);
+            }
+            else
+            {
+                _dropHighlightBorder.Background = Brushes.Transparent;
+                _dropHighlightBorder.BorderBrush = Brushes.Transparent;
+                _dropHighlightBorder.BorderThickness = new Thickness(0);
+            }
             _dropHighlightBorder = null;
         }
         _dropZoneMode = DropZoneMode.None;
@@ -2684,7 +2773,7 @@ public partial class DockWindow : Window
                     DockSlot? slot = _slots.FirstOrDefault(s => s.Item?.Id == captured.Id);
                     if (slot is not null)
                     {
-                        slot.Element.ToolTip = CreateStyledToolTip(captured.Title);
+                        slot.Element.ToolTip = CreateTwoStageToolTip(captured.Title, captured.TargetPath);
                     }
                 });
             });
@@ -2765,6 +2854,9 @@ public partial class DockWindow : Window
             AddSortChoice("種類別（アプリ→フォルダ→URL）", GroupSortOrder.TypeThenName);
 
             menu.Items.Add(new Separator());
+            menu.Items.Add(BuildIconBackgroundSubMenu(item));
+
+            menu.Items.Add(new Separator());
 
             var delGrp = new MenuItem { Header = "グループを削除" };
             delGrp.Click += (_, _) =>
@@ -2812,6 +2904,16 @@ public partial class DockWindow : Window
         var editItem = new MenuItem { Header = "編集..." };
         editItem.Click += (_, _) => EditItem(item);
         menu.Items.Add(editItem);
+
+        // アイコン背景色サブメニュー（全アイテム共通）
+        menu.Items.Add(BuildIconBackgroundSubMenu(item));
+
+        // フォルダショートカット専用: 色と形・図案のクイック変更サブメニュー
+        if (item.Type == DockItemType.Folder)
+        {
+            menu.Items.Add(BuildFolderColorSubMenu(item));
+            menu.Items.Add(BuildFolderShapeSubMenu(item));
+        }
 
         // グループへ移動サブメニュー
         var moveGroupMenu = new MenuItem { Header = "グループへ移動" };
@@ -2863,6 +2965,84 @@ public partial class DockWindow : Window
         menu.Items.Add(dockSettings);
 
         return menu;
+    }
+
+    private MenuItem BuildIconBackgroundSubMenu(DockItem item)
+    {
+        var bgMenu = new MenuItem { Header = "アイコン背景色" };
+
+        var inheritOpt = new MenuItem
+        {
+            Header = "全体設定に従う",
+            IsChecked = item.IconBackgroundColor is null
+        };
+        inheritOpt.Click += (_, _) =>
+        {
+            item.IconBackgroundColor = null;
+            SaveAndRefresh();
+        };
+        bgMenu.Items.Add(inheritOpt);
+        bgMenu.Items.Add(new Separator());
+
+        foreach (var (value, label) in FolderIconRenderer.IconBackgroundChoices)
+        {
+            IconCandyColor captured = value;
+            var opt = new MenuItem
+            {
+                Header = label,
+                IsChecked = item.IconBackgroundColor == captured
+            };
+            opt.Click += (_, _) =>
+            {
+                item.IconBackgroundColor = captured;
+                SaveAndRefresh();
+            };
+            bgMenu.Items.Add(opt);
+        }
+
+        return bgMenu;
+    }
+
+    private MenuItem BuildFolderColorSubMenu(DockItem item)
+    {
+        var colorMenu = new MenuItem { Header = "フォルダの色" };
+        foreach (var (value, label) in FolderIconRenderer.FolderColorChoices)
+        {
+            IconCandyColor captured = value;
+            var opt = new MenuItem
+            {
+                Header = label,
+                IsChecked = item.FolderColor == captured
+            };
+            opt.Click += (_, _) =>
+            {
+                item.FolderColor = captured;
+                SaveAndRefresh();
+            };
+            colorMenu.Items.Add(opt);
+        }
+        return colorMenu;
+    }
+
+    private MenuItem BuildFolderShapeSubMenu(DockItem item)
+    {
+        var shapeMenu = new MenuItem { Header = "フォルダの形・図案" };
+        foreach (var (value, label) in FolderIconRenderer.FolderShapeChoices)
+        {
+            FolderIconShape captured = value;
+            var opt = new MenuItem
+            {
+                Header = label,
+                IsChecked = item.FolderShape == captured
+            };
+            opt.Click += (_, _) =>
+            {
+                item.FolderShape = captured;
+                SaveAndRefresh();
+            };
+            shapeMenu.Items.Add(opt);
+        }
+        return shapeMenu;
     }
 
     private ContextMenu BuildSeparatorContextMenu(DockItem item)

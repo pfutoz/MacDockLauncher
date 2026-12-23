@@ -62,6 +62,12 @@ public sealed class DockItem
     public GroupHoverStyle? HoverStyleOverride { get; set; }
     /// <summary>グループ個別のアイコン並び順（ソート方法）やで</summary>
     public GroupSortOrder SortOrder { get; set; } = GroupSortOrder.Manual;
+    /// <summary>アイコン個別の背景色（null のときは全体設定の DefaultIconBackground に従うで）</summary>
+    public IconCandyColor? IconBackgroundColor { get; set; }
+    /// <summary>フォルダショートカットのカスタム色（None かつ SystemDefault のときはOS標準フォルダアイコンやで）</summary>
+    public IconCandyColor FolderColor { get; set; } = IconCandyColor.None;
+    /// <summary>フォルダショートカットのカスタム形状・図案やで</summary>
+    public FolderIconShape FolderShape { get; set; } = FolderIconShape.SystemDefault;
 
     /// <summary>設定画面で「やっぱキャンセル！」したときに元に戻せるよう丸ごとコピー作るで。</summary>
     public DockItem Clone() => new()
@@ -76,6 +82,9 @@ public sealed class DockItem
         CustomIconPath = CustomIconPath,
         Children = Children?.Select(c => c.Clone()).ToList() ?? new List<DockItem>(),
         HoverStyleOverride = HoverStyleOverride,
-        SortOrder = SortOrder
+        SortOrder = SortOrder,
+        IconBackgroundColor = IconBackgroundColor,
+        FolderColor = FolderColor,
+        FolderShape = FolderShape
     };
 }
