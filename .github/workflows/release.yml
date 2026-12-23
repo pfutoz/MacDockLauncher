@@ -25,9 +25,19 @@ jobs:
       - name: Run Unit Tests
         run: dotnet test Tests/MacDockLauncher.Tests/MacDockLauncher.Tests.csproj --configuration Release
 
-      - name: Publish Multi-File Self-Contained App
+      - name: Build Inno Setup Installer
         shell: pwsh
         run: |
+          # .csproj からバージョンを取得
+          [xml]$csproj = Get-Content 'MacDockLauncher.csproj' -Encoding UTF8
+          $rawVer = ($csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+          $verObj = [Version]$rawVer
+          $displayVer = if ($verObj.Major -ge 2 -and $verObj.Build -eq 0) {
+            "$($verObj.Major).$($verObj.Minor.ToString('00'))"
+          } else {
+            $rawVer
+          }
+
           dotnet publish MacDockLauncher.csproj `
             -c Release `
             -r win-x64 `
@@ -37,16 +47,22 @@ jobs:
             -p:DebugSymbols=false `
             -o release_stage/app
 
-          # 2階層ZIPルートに「インストール開始.bat」を Shift-JIS (CP932) + CRLF で配置
-          $bat = "@echo off`r`nstart `"`" `"%~dp0app\MacDockLauncher.exe`" --install`r`n"
-          [System.Text.Encoding]::RegisterProvider([System.Text.CodePagesEncodingProvider]::Instance)
-          $sjis = [System.Text.Encoding]::GetEncoding(932)
-          [System.IO.File]::WriteAllText("$PWD\release_stage\インストール開始.bat", $bat, $sjis)
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe',
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-          Compress-Archive -Path "release_stage\*" -DestinationPath "MacDockLauncher_Setup.zip" -CompressionLevel Optimal -Force
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          }
 
-          $hash = (Get-FileHash "MacDockLauncher_Setup.zip" -Algorithm SHA256).Hash
-          Set-Content -Path "SHA256.txt" -Value "$hash  MacDockLauncher_Setup.zip" -Encoding UTF8
+          & $iscc "/DMyAppVersion=$displayVer" "/DSourceDir=$PWD\release_stage\app" "$PWD\installer\MacDockLauncher.iss"
+
+          Copy-Item "installer\MacDockLauncher_Setup.exe" "MacDockLauncher_Setup.exe" -Force
+          $hash = (Get-FileHash "MacDockLauncher_Setup.exe" -Algorithm SHA256).Hash
+          Set-Content -Path "SHA256.txt" -Value "$hash  MacDockLauncher_Setup.exe" -Encoding UTF8
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -54,5 +70,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            MacDockLauncher_Setup.zip
+            MacDockLauncher_Setup.exe
             SHA256.txt
