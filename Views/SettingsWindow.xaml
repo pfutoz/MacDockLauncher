@@ -376,7 +376,27 @@
             <TabItem Header="システム・配布" Padding="12,6">
                 <StackPanel Margin="16">
                     <TextBlock Text="Windows常駐・自動起動" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,0,0,10"/>
-                    <CheckBox x:Name="StartupCheck" Content="Windows起動時に MacDockLauncher を自動起動する" Margin="0,0,0,18"/>
+                    <CheckBox x:Name="StartupCheck" Content="Windows起動時に MacDockLauncher を自動起動する" Margin="0,0,0,16"/>
+
+                    <Separator Margin="0,0,0,14"/>
+                    <TextBlock Text="自動アップデート" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,0,0,8"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="更新動作:" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="AutoUpdateModeCombo" Width="300" Padding="8,5"/>
+                    </StackPanel>
+                    <TextBlock Text="GitHub Releases に新バージョンが公開された際の動作を設定します（SHA-256 検証付き）。"
+                               Foreground="#64748B" FontSize="11.5" Margin="0,0,0,10"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                        <Button x:Name="CheckUpdateNowBtn"
+                                Content="🔄 今すぐアップデートを確認"
+                                Style="{StaticResource ModernButton}"
+                                Click="CheckUpdateNowBtn_Click"/>
+                        <TextBlock x:Name="UpdateCheckStatusText"
+                                   VerticalAlignment="Center"
+                                   Margin="12,0,0,0"
+                                   Foreground="#475569"
+                                   FontSize="12"/>
+                    </StackPanel>
 
                     <Separator Margin="0,0,0,14"/>
                     <TextBlock Text="設定JSONのエクスポート / インポート（他PC配布用）" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,0,0,8"/>

@@ -105,12 +105,17 @@ public partial class DockWindow : Window
     private Drawing.Point _lastDragCursorPhysical;
     private string _updateTargetUrl = UpdateCheckService.RepoUrl;
     private bool _hasUpdateAvailable;
+    private readonly Action<UpdateCheckResult>? _openUpdateDialogAction;
+    private UpdateCheckResult? _latestUpdateResult;
+    private string? _promptedUpdateVersion;
+    private bool _isSilentUpdating;
 
     public DockWindow(
         ConfigService configService,
         DockConfig config,
         Action openSettingsAction,
-        Action exitAction)
+        Action exitAction,
+        Action<UpdateCheckResult>? openUpdateDialogAction = null)
     {
         InitializeComponent();
 
@@ -118,6 +123,7 @@ public partial class DockWindow : Window
         _config = config;
         _openSettingsAction = openSettingsAction;
         _exitAction = exitAction;
+        _openUpdateDialogAction = openUpdateDialogAction;
 
         SourceInitialized += OnSourceInitialized;
 
@@ -3456,6 +3462,7 @@ public partial class DockWindow : Window
         UpdateCheckResult result = await UpdateCheckService.CheckForUpdateAsync().ConfigureAwait(false);
         _ = Dispatcher.BeginInvoke(() =>
         {
+            _latestUpdateResult = result;
             _updateTargetUrl = result.TargetUrl;
             _hasUpdateAvailable = result.HasUpdate;
 
@@ -3463,7 +3470,8 @@ public partial class DockWindow : Window
             {
                 DockVersionText.Text = $"v{result.CurrentVersion} → v{result.LatestVersion}";
                 DockVersionText.Foreground = new SolidColorBrush(Color.FromRgb(250, 204, 21)); // 視認性の高いゴールドイエロー
-                DockVersionText.ToolTip = CreateStyledToolTip($"✨ 新バージョン v{result.LatestVersion} が GitHub に公開されています！\nクリックして GitHub を開く");
+                string clickHint = result.CanAutoUpdate ? "クリックしてアップデート" : "クリックして GitHub を開く";
+                DockVersionText.ToolTip = CreateStyledToolTip($"✨ 新バージョン v{result.LatestVersion} が GitHub に公開されています！\n{clickHint}");
 
                 var blink = new DoubleAnimation(1.0, 0.22, TimeSpan.FromMilliseconds(850))
                 {
@@ -3471,6 +3479,23 @@ public partial class DockWindow : Window
                     RepeatBehavior = RepeatBehavior.Forever
                 };
                 DockVersionText.BeginAnimation(OpacityProperty, blink);
+
+                bool isSkipped = !string.IsNullOrWhiteSpace(_config.SkippedUpdateVersion) &&
+                                 _config.SkippedUpdateVersion.Equals(result.LatestVersion, StringComparison.OrdinalIgnoreCase);
+
+                if (result.CanAutoUpdate && !isSkipped)
+                {
+                    if (_config.AutoUpdateMode == AutoUpdateMode.SilentAuto && !_isSilentUpdating)
+                    {
+                        _ = RunSilentAutoUpdateAsync(result);
+                    }
+                    else if (_config.AutoUpdateMode == AutoUpdateMode.Prompt &&
+                             !string.Equals(_promptedUpdateVersion, result.LatestVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _promptedUpdateVersion = result.LatestVersion;
+                        _openUpdateDialogAction?.Invoke(result);
+                    }
+                }
             }
             else
             {
@@ -3483,6 +3508,34 @@ public partial class DockWindow : Window
         });
     }
 
+    private async System.Threading.Tasks.Task RunSilentAutoUpdateAsync(UpdateCheckResult result)
+    {
+        _isSilentUpdating = true;
+        try
+        {
+            DebugLogger.Info($"Silent auto-update started for v{result.LatestVersion}");
+            string installerPath = await AutoUpdateService.DownloadAndVerifyInstallerAsync(result).ConfigureAwait(false);
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    AutoUpdateService.LaunchInstaller(installerPath, silent: true);
+                    _exitAction();
+                }
+                catch (Exception ex)
+                {
+                    DebugLogger.Error("RunSilentAutoUpdateAsync.Launch", ex);
+                    _isSilentUpdating = false;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            DebugLogger.Error("RunSilentAutoUpdateAsync", ex);
+            _isSilentUpdating = false;
+        }
+    }
+
     private void DockSettingsGear_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
@@ -3493,6 +3546,11 @@ public partial class DockWindow : Window
     private void DockVersionText_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        if (_latestUpdateResult is { HasUpdate: true } res && _openUpdateDialogAction is not null)
+        {
+            _openUpdateDialogAction(res);
+            return;
+        }
         UpdateCheckService.OpenGitHubPage(_updateTargetUrl);
     }
 

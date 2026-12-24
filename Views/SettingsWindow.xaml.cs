@@ -21,6 +21,7 @@ public partial class SettingsWindow : Window
     private readonly ConfigService _configService;
     private readonly Action<DockConfig, bool>? _onPreview;
     private readonly Action<DockConfig> _onSaved;
+    private readonly Action<UpdateCheckResult>? _onOpenUpdateDialog;
     private readonly DockConfig _workingConfig;
     private List<InstalledAppRow> _taskbarApps = new();
     private List<InstalledAppRow> _startupApps = new();
@@ -34,13 +35,15 @@ public partial class SettingsWindow : Window
         ConfigService configService,
         DockConfig currentConfig,
         Action<DockConfig, bool>? onPreview,
-        Action<DockConfig> onSaved)
+        Action<DockConfig> onSaved,
+        Action<UpdateCheckResult>? onOpenUpdateDialog = null)
     {
         InitializeComponent();
 
         _configService = configService;
         _onPreview = onPreview;
         _onSaved = onSaved;
+        _onOpenUpdateDialog = onOpenUpdateDialog;
         _workingConfig = CloneConfig(currentConfig);
 
         PopulateControls();
@@ -127,6 +130,18 @@ public partial class SettingsWindow : Window
             ShowSystemTrayCheck.IsChecked = _workingConfig.ShowSystemTray;
             MagCheck.IsChecked = _workingConfig.EnableMagnification;
             StartupCheck.IsChecked = StartupService.IsEnabled();
+
+            var autoUpdateChoices = new[]
+            {
+                new EnumChoice<AutoUpdateMode>(AutoUpdateMode.Prompt, "確認ダイアログを表示して更新（推奨）"),
+                new EnumChoice<AutoUpdateMode>(AutoUpdateMode.SilentAuto, "バックグラウンドで完全自動アップデート"),
+                new EnumChoice<AutoUpdateMode>(AutoUpdateMode.NotifyOnly, "通知のみ（手動更新）")
+            };
+            AutoUpdateModeCombo.ItemsSource = autoUpdateChoices;
+            AutoUpdateModeCombo.DisplayMemberPath = nameof(EnumChoice<AutoUpdateMode>.Label);
+            int updateModeIdx = Array.FindIndex(autoUpdateChoices, c => c.Value == _workingConfig.AutoUpdateMode);
+            AutoUpdateModeCombo.SelectedIndex = updateModeIdx >= 0 ? updateModeIdx : 0;
+
             ConfigPathText.Text = $"現在の設定ファイル: {_configService.ConfigPath}";
             VersionLabel.Text = $"MacDockLauncher {UpdateCheckService.GetCurrentVersionDisplay()}";
             RefreshUpdateBadge();
@@ -526,7 +541,54 @@ public partial class SettingsWindow : Window
 
     private void UpdateBadgeText_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        UpdateCheckService.OpenGitHubPage(UpdateCheckService.LatestCachedResult?.TargetUrl);
+        UpdateCheckResult? cached = UpdateCheckService.LatestCachedResult;
+        if (cached is { HasUpdate: true } && _onOpenUpdateDialog is not null)
+        {
+            _onOpenUpdateDialog(cached);
+            return;
+        }
+        UpdateCheckService.OpenGitHubPage(cached?.TargetUrl);
+    }
+
+    private async void CheckUpdateNowBtn_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateNowBtn.IsEnabled = false;
+        UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105));
+        UpdateCheckStatusText.Text = "GitHub に最新バージョンを確認しています...";
+
+        try
+        {
+            UpdateCheckResult result = await UpdateCheckService.CheckForUpdateAsync();
+            RefreshUpdateBadge();
+
+            if (result.HasUpdate)
+            {
+                UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.FromRgb(2, 132, 199));
+                UpdateCheckStatusText.Text = $"✨ 新バージョン v{result.LatestVersion} が利用可能です！";
+                if (_onOpenUpdateDialog is not null)
+                {
+                    _onOpenUpdateDialog(result);
+                }
+                else
+                {
+                    UpdateCheckService.OpenGitHubPage(result.TargetUrl);
+                }
+            }
+            else
+            {
+                UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));
+                UpdateCheckStatusText.Text = $"✓ 最新バージョンです ({UpdateCheckService.GetCurrentVersionDisplay()})";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateCheckStatusText.Foreground = new SolidColorBrush(Color.FromRgb(185, 28, 28));
+            UpdateCheckStatusText.Text = $"確認に失敗しました: {ex.Message}";
+        }
+        finally
+        {
+            CheckUpdateNowBtn.IsEnabled = true;
+        }
     }
 
     /// <summary>
@@ -824,6 +886,10 @@ public partial class SettingsWindow : Window
         _workingConfig.ShowRecentStack = ShowRecentStackCheck.IsChecked == true;
         _workingConfig.ShowSystemTray = ShowSystemTrayCheck.IsChecked == true;
         _workingConfig.EnableMagnification = MagCheck.IsChecked == true;
+        if (AutoUpdateModeCombo.SelectedItem is EnumChoice<AutoUpdateMode> updateModeChoice)
+        {
+            _workingConfig.AutoUpdateMode = updateModeChoice.Value;
+        }
     }
 
     private static DockConfig CloneConfig(DockConfig src)
@@ -857,6 +923,8 @@ public partial class SettingsWindow : Window
         dst.DefaultIconBackground = src.DefaultIconBackground;
         dst.GroupHoverStyle = src.GroupHoverStyle;
         dst.BackgroundOpacity = src.BackgroundOpacity;
+        dst.AutoUpdateMode = src.AutoUpdateMode;
+        dst.SkippedUpdateVersion = src.SkippedUpdateVersion;
         dst.Items = src.Items.Select(i => i.Clone()).ToList();
     }
 

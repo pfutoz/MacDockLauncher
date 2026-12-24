@@ -12,7 +12,24 @@ public sealed record UpdateCheckResult(
     bool HasUpdate,
     string CurrentVersion,
     string LatestVersion,
-    string TargetUrl);
+    string TargetUrl,
+    string? InstallerDownloadUrl = null,
+    string? InstallerFileName = null,
+    long? InstallerSizeBytes = null,
+    string? Sha256DownloadUrl = null,
+    string? ReleaseNotes = null)
+{
+    public bool CanAutoUpdate => HasUpdate && !string.IsNullOrWhiteSpace(InstallerDownloadUrl);
+}
+
+public sealed record ParsedReleaseInfo(
+    string? TagName,
+    string? HtmlUrl,
+    string? Body,
+    string? InstallerDownloadUrl,
+    string? InstallerFileName,
+    long? InstallerSizeBytes,
+    string? Sha256DownloadUrl);
 
 /// <summary>
 /// GitHub リポジトリ（pfutoz/MacDockLauncher）に新しいバージョンが上がっていないか裏でこっそりチェックする係やで。
@@ -81,15 +98,20 @@ public static partial class UpdateCheckService
         try
         {
             // 1. GitHub Releases API
-            (string? releaseVer, string? releaseUrl) = await TryFetchLatestReleaseAsync().ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(releaseVer))
+            ParsedReleaseInfo? release = await TryFetchLatestReleaseAsync().ConfigureAwait(false);
+            if (release is not null && !string.IsNullOrWhiteSpace(release.TagName))
             {
-                bool hasUpdate = IsNewerVersion(current, releaseVer);
+                bool hasUpdate = IsNewerVersion(current, release.TagName);
                 var res = new UpdateCheckResult(
                     hasUpdate,
                     current,
-                    NormalizeVersionLabel(releaseVer),
-                    string.IsNullOrWhiteSpace(releaseUrl) ? ReleasesUrl : releaseUrl);
+                    NormalizeVersionLabel(release.TagName),
+                    string.IsNullOrWhiteSpace(release.HtmlUrl) ? ReleasesUrl : release.HtmlUrl,
+                    release.InstallerDownloadUrl,
+                    release.InstallerFileName,
+                    release.InstallerSizeBytes,
+                    release.Sha256DownloadUrl,
+                    release.Body);
                 LatestCachedResult = res;
                 return res;
             }
@@ -172,7 +194,56 @@ public static partial class UpdateCheckService
             ? $"{v.Major}.{v.Minor}.{v.Build}"
             : raw.TrimStart('v', 'V').Trim();
 
-    private static async Task<(string? Version, string? HtmlUrl)> TryFetchLatestReleaseAsync()
+    public static ParsedReleaseInfo? ParseReleaseJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(json);
+        JsonElement root = doc.RootElement;
+        string? tag = root.TryGetProperty("tag_name", out JsonElement tagEl) ? tagEl.GetString() : null;
+        string? url = root.TryGetProperty("html_url", out JsonElement urlEl) ? urlEl.GetString() : null;
+        string? body = root.TryGetProperty("body", out JsonElement bodyEl) ? bodyEl.GetString() : null;
+
+        string? installerUrl = null;
+        string? installerName = null;
+        long? installerSize = null;
+        string? sha256Url = null;
+
+        if (root.TryGetProperty("assets", out JsonElement assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement asset in assetsEl.EnumerateArray())
+            {
+                string? name = asset.TryGetProperty("name", out JsonElement nEl) ? nEl.GetString() : null;
+                string? dlUrl = asset.TryGetProperty("browser_download_url", out JsonElement dEl) ? dEl.GetString() : null;
+                long? size = asset.TryGetProperty("size", out JsonElement sEl) && sEl.TryGetInt64(out long sv) ? sv : null;
+
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dlUrl))
+                {
+                    continue;
+                }
+
+                if (name.Equals("MacDockLauncher_Setup.exe", StringComparison.OrdinalIgnoreCase) ||
+                    (installerUrl is null && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && name.Contains("Setup", StringComparison.OrdinalIgnoreCase)))
+                {
+                    installerUrl = dlUrl;
+                    installerName = name;
+                    installerSize = size;
+                }
+                else if (name.Equals("SHA256.txt", StringComparison.OrdinalIgnoreCase) ||
+                         (sha256Url is null && name.Contains("SHA256", StringComparison.OrdinalIgnoreCase)))
+                {
+                    sha256Url = dlUrl;
+                }
+            }
+        }
+
+        return new ParsedReleaseInfo(tag, url, body, installerUrl, installerName, installerSize, sha256Url);
+    }
+
+    private static async Task<ParsedReleaseInfo?> TryFetchLatestReleaseAsync()
     {
         try
         {
@@ -180,19 +251,15 @@ public static partial class UpdateCheckService
                 $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest").ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                return (null, null);
+                return null;
             }
 
             string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-            using JsonDocument doc = JsonDocument.Parse(json);
-            JsonElement root = doc.RootElement;
-            string? tag = root.TryGetProperty("tag_name", out JsonElement tagEl) ? tagEl.GetString() : null;
-            string? url = root.TryGetProperty("html_url", out JsonElement urlEl) ? urlEl.GetString() : null;
-            return (tag, url);
+            return ParseReleaseJson(json);
         }
         catch
         {
-            return (null, null);
+            return null;
         }
     }
 

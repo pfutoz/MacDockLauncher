@@ -91,6 +91,7 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: s
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfter}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Flags: nowait; Check: ShouldAutoRelaunch
 
 [Code]
 // ボーダーレスのツールウィンドウとして常駐中の MacDockLauncher.exe を
@@ -113,5 +114,10 @@ function InitializeUninstall(): Boolean;
 begin
   StopRunningMacDockLauncher();
   Result := True;
+end;
+
+function ShouldAutoRelaunch(): Boolean;
+begin
+  Result := WizardSilent() and (ExpandConstant('{param:AUTOUPDATE|0}') = '1');
 end;
 

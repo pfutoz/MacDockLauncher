@@ -20,6 +20,7 @@ public partial class App : Application
     private DockConfig _config = null!;
     private DockWindow? _dockWindow;
     private SettingsWindow? _settingsWindow;
+    private UpdateDialog? _updateDialog;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -65,6 +66,9 @@ public partial class App : Application
         _configService = new ConfigService();
         _config = _configService.Load();
 
+        // 前回のアップデート一時ダウンロードフォルダを裏で静かにお掃除
+        _ = Task.Run(AutoUpdateService.CleanupOldDownloads);
+
         // 【隠しコマンド③】起動引数 --onokai を付けて起動したら、院内専用ツール群を自動で仕込むで！
         if (Array.Exists(e.Args, a => a.Equals("--onokai", StringComparison.OrdinalIgnoreCase)))
         {
@@ -76,7 +80,7 @@ public partial class App : Application
             }
         }
 
-        _dockWindow = new DockWindow(_configService, _config, OpenSettings, ExitApplication);
+        _dockWindow = new DockWindow(_configService, _config, OpenSettings, ExitApplication, ShowUpdateDialog);
         // 設定画面を開いたままDock側でグループ化・並び替えしても消えんようにリアルタイム同期するで！
         _dockWindow.ItemsChangedOnDock += latestItems =>
         {
@@ -108,6 +112,7 @@ public partial class App : Application
         menu.Items.Add(edgeMenu);
 
         menu.Items.Add("設定...", null, (_, _) => OpenSettings());
+        menu.Items.Add("🔄 アップデートを確認...", null, (_, _) => _ = CheckForUpdatesManuallyAsync());
         menu.Items.Add("❓ ヘルプ（使い方）", null, (_, _) => HelpService.OpenHelp());
         menu.Items.Add("📝 デバッグログを開く", null, (_, _) => OpenDebugLog());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -148,7 +153,8 @@ public partial class App : Application
                 _configService.Save(_config);
                 _dockWindow?.SetPreviewMode(false);
                 _dockWindow?.ApplyConfig(_config, showImmediately: true);
-            });
+            },
+            onOpenUpdateDialog: ShowUpdateDialog);
         _settingsWindow.Closed += (_, _) =>
         {
             _settingsWindow = null;
@@ -219,8 +225,47 @@ public partial class App : Application
         }
     }
 
+    public void ShowUpdateDialog(UpdateCheckResult result)
+    {
+        if (_updateDialog is { IsVisible: true })
+        {
+            _updateDialog.Activate();
+            return;
+        }
+
+        _updateDialog = new UpdateDialog(
+            result,
+            exitForUpdate: ExitApplication,
+            onSkipVersion: skippedVer =>
+            {
+                _config.SkippedUpdateVersion = skippedVer;
+                _configService.Save(_config);
+            });
+        _updateDialog.Closed += (_, _) => _updateDialog = null;
+        _updateDialog.Show();
+    }
+
+    private async Task CheckForUpdatesManuallyAsync()
+    {
+        UpdateCheckResult result = await UpdateCheckService.CheckForUpdateAsync();
+        if (result.HasUpdate)
+        {
+            ShowUpdateDialog(result);
+        }
+        else
+        {
+            MessageBox.Show(
+                $"お使いの MacDockLauncher ({UpdateCheckService.GetCurrentVersionDisplay()}) は最新バージョンです。",
+                "アップデート確認",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+    }
+
     private void ExitApplication()
     {
+        _updateDialog?.Close();
+        _updateDialog = null;
         _trayIcon?.Dispose();
         _trayIcon = null;
         _dockWindow?.CloseCleanly();

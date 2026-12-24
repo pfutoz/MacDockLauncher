@@ -83,6 +83,18 @@ public enum GroupHoverStyle
     List
 }
 
+/// <summary>自動アップデートの動作モードやで</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AutoUpdateMode
+{
+    /// <summary>新バージョン検知時に確認ダイアログを出してワンクリック更新（デフォルト）</summary>
+    Prompt,
+    /// <summary>裏でダウンロード＆検証して自動で上書き更新・再起動するで</summary>
+    SilentAuto,
+    /// <summary>Dockのバージョン明滅だけでお知らせして手動更新に任せるで</summary>
+    NotifyOnly
+}
+
 /// <summary>
 /// dock_config.json にまるっと保存されるアプリ全体の設定モデルやで。
 /// </summary>
@@ -132,6 +144,10 @@ public sealed class DockConfig
     public bool ShowSystemTray { get; set; } = true;
     /// <summary>最近使った項目ウィンドウの1カテゴリあたり最大表示件数やで</summary>
     public int RecentMaxCount { get; set; } = 12;
+    /// <summary>自動アップデートの動作モード（確認して更新 / 完全自動 / 通知のみ）</summary>
+    public AutoUpdateMode AutoUpdateMode { get; set; } = AutoUpdateMode.Prompt;
+    /// <summary>ユーザーが「このバージョンをスキップ」したバージョン文字列</summary>
+    public string? SkippedUpdateVersion { get; set; }
     /// <summary>Dockに並んでるアイコン・グループ・区切り線の全リストや</summary>
     public List<DockItem> Items { get; set; } = new();
 }

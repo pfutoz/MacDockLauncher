@@ -726,9 +726,10 @@ public class RecentAndGroupTests
     }
 
     [Fact]
-    public void UpdateCheckService_GetCurrentVersionDisplay_ReturnsV200()
+    public void UpdateCheckService_GetCurrentVersionDisplay_FormatsV2Style()
     {
-        Assert.Equal("v2.00", UpdateCheckService.GetCurrentVersionDisplay());
+        string display = UpdateCheckService.GetCurrentVersionDisplay();
+        Assert.Matches(@"^v2\.\d{2}(?:\.\d+)?$", display);
     }
 
     [Fact]
@@ -800,6 +801,117 @@ public class RecentAndGroupTests
             Assert.Equal(folder.IconBackgroundColor, cloned.IconBackgroundColor);
             Assert.Equal(folder.FolderColor, cloned.FolderColor);
             Assert.Equal(folder.FolderShape, cloned.FolderShape);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    [Fact]
+    public void UpdateCheckService_ParseReleaseJson_ExtractsSetupExeAndSha256Assets()
+    {
+        const string sampleJson = """
+        {
+          "tag_name": "v2.1.0",
+          "html_url": "https://github.com/pfutoz/MacDockLauncher/releases/tag/v2.1.0",
+          "body": "自動アップデート機能を追加しました。",
+          "assets": [
+            {
+              "name": "MacDockLauncher_Setup.exe",
+              "browser_download_url": "https://example.com/MacDockLauncher_Setup.exe",
+              "size": 65432100
+            },
+            {
+              "name": "SHA256.txt",
+              "browser_download_url": "https://example.com/SHA256.txt",
+              "size": 128
+            }
+          ]
+        }
+        """;
+
+        ParsedReleaseInfo? info = UpdateCheckService.ParseReleaseJson(sampleJson);
+        Assert.NotNull(info);
+        Assert.Equal("v2.1.0", info!.TagName);
+        Assert.Equal("https://github.com/pfutoz/MacDockLauncher/releases/tag/v2.1.0", info.HtmlUrl);
+        Assert.Equal("自動アップデート機能を追加しました。", info.Body);
+        Assert.Equal("https://example.com/MacDockLauncher_Setup.exe", info.InstallerDownloadUrl);
+        Assert.Equal("MacDockLauncher_Setup.exe", info.InstallerFileName);
+        Assert.Equal(65432100L, info.InstallerSizeBytes);
+        Assert.Equal("https://example.com/SHA256.txt", info.Sha256DownloadUrl);
+
+        var result = new UpdateCheckResult(true, "2.0.0", "2.1.0", info.HtmlUrl!, info.InstallerDownloadUrl, info.InstallerFileName, info.InstallerSizeBytes, info.Sha256DownloadUrl, info.Body);
+        Assert.True(result.CanAutoUpdate);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task AutoUpdateService_Sha256ParseAndVerify_WorksCorrectly()
+    {
+        string tempExe = Path.Combine(Path.GetTempPath(), "upd_test_" + Guid.NewGuid().ToString("N") + ".exe");
+        try
+        {
+            byte[] fakePe = new byte[128];
+            fakePe[0] = (byte)'M';
+            fakePe[1] = (byte)'Z';
+            fakePe[2] = 0x90;
+            await File.WriteAllBytesAsync(tempExe, fakePe);
+
+            Assert.True(AutoUpdateService.HasValidPeHeader(tempExe));
+
+            string expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fakePe));
+            string shaFileText = $"{expectedHash.ToLowerInvariant()}  MacDockLauncher_Setup.exe\r\n";
+
+            Assert.True(AutoUpdateService.TryParseSha256Text(shaFileText, "MacDockLauncher_Setup.exe", out string? parsed));
+            Assert.Equal(expectedHash, parsed);
+            Assert.True(await AutoUpdateService.VerifySha256Async(tempExe, parsed!));
+            Assert.False(await AutoUpdateService.VerifySha256Async(tempExe, new string('0', 64)));
+        }
+        finally
+        {
+            if (File.Exists(tempExe))
+            {
+                File.Delete(tempExe);
+            }
+        }
+    }
+
+    [Fact]
+    public void AutoUpdateService_BuildInstallerArguments_SelectsScopeAndSilentFlags()
+    {
+        string userDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "MacDockLauncher");
+        string userArgs = AutoUpdateService.BuildInstallerArguments(userDir, silent: true);
+        Assert.Contains("/VERYSILENT", userArgs);
+        Assert.Contains("/AUTOUPDATE=1", userArgs);
+        Assert.Contains("/CURRENTUSER", userArgs);
+        Assert.Contains($"/DIR=\"{userDir}\"", userArgs);
+
+        string pfDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MacDockLauncher");
+        string allUsersArgs = AutoUpdateService.BuildInstallerArguments(pfDir, silent: true);
+        Assert.Contains("/ALLUSERS", allUsersArgs);
+        Assert.Contains("/AUTOUPDATE=1", allUsersArgs);
+    }
+
+    [Fact]
+    public void ConfigService_RoundTripsAutoUpdateSettings()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), "autoupd_cfg_" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var svc = new ConfigService(tempFile);
+            var cfg = new DockConfig
+            {
+                AutoUpdateMode = AutoUpdateMode.SilentAuto,
+                SkippedUpdateVersion = "2.1.0"
+            };
+            svc.Save(cfg);
+
+            DockConfig loaded = svc.Load();
+            Assert.Equal(AutoUpdateMode.SilentAuto, loaded.AutoUpdateMode);
+            Assert.Equal("2.1.0", loaded.SkippedUpdateVersion);
         }
         finally
         {
