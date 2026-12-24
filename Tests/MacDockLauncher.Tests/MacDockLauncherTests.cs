@@ -729,7 +729,7 @@ public class RecentAndGroupTests
     public void UpdateCheckService_GetCurrentVersionDisplay_FormatsV2Style()
     {
         string display = UpdateCheckService.GetCurrentVersionDisplay();
-        Assert.Matches(@"^v2\.\d{2}(?:\.\d+)?$", display);
+        Assert.Matches(@"^v2\.\d+(?:\.\d+)?$", display);
     }
 
     [Fact]

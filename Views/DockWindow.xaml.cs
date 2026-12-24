@@ -1546,22 +1546,37 @@ public partial class DockWindow : Window
         txGroup.Children.Add(offsetTx);
         txGroup.Children.Add(bounceTx);
 
-        var dotBrush = _config.Theme == DockTheme.LightGlass
-            ? new SolidColorBrush(Color.FromRgb(14, 116, 144))
-            : new SolidColorBrush(Color.FromRgb(125, 211, 252));
-        var runningDot = new Ellipse
+        bool isLightTheme = _config.Theme == DockTheme.LightGlass;
+        var dotFill = isLightTheme
+            ? new LinearGradientBrush(
+                Color.FromRgb(2, 132, 199),
+                Color.FromRgb(14, 165, 233),
+                isHorizontal ? 0 : 90)
+            : new LinearGradientBrush(
+                Color.FromRgb(186, 230, 253),
+                Color.FromRgb(56, 189, 248),
+                isHorizontal ? 0 : 90);
+        dotFill.Freeze();
+
+        var dotBorderBrush = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255));
+        dotBorderBrush.Freeze();
+
+        var runningDot = new Border
         {
-            Width = 5.0,
-            Height = 5.0,
-            Fill = dotBrush,
+            Width = isHorizontal ? 14.0 : 5.0,
+            Height = isHorizontal ? 5.0 : 14.0,
+            CornerRadius = new CornerRadius(2.5),
+            Background = dotFill,
+            BorderBrush = dotBorderBrush,
+            BorderThickness = new Thickness(0.8),
             Visibility = Visibility.Collapsed,
             IsHitTestVisible = false,
             Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
-                BlurRadius = 6,
+                BlurRadius = 10,
                 ShadowDepth = 0,
-                Opacity = 0.85,
-                Color = _config.Theme == DockTheme.LightGlass ? Color.FromRgb(14, 116, 144) : Color.FromRgb(56, 189, 248)
+                Opacity = 0.95,
+                Color = isLightTheme ? Color.FromRgb(2, 132, 199) : Color.FromRgb(56, 189, 248)
             }
         };
 
@@ -1570,17 +1585,17 @@ public partial class DockWindow : Window
             case DockEdge.Left:
                 runningDot.HorizontalAlignment = HorizontalAlignment.Left;
                 runningDot.VerticalAlignment = VerticalAlignment.Center;
-                runningDot.Margin = new Thickness(-3, 0, 0, 0);
+                runningDot.Margin = new Thickness(-4, 0, 0, 0);
                 break;
             case DockEdge.Right:
                 runningDot.HorizontalAlignment = HorizontalAlignment.Right;
                 runningDot.VerticalAlignment = VerticalAlignment.Center;
-                runningDot.Margin = new Thickness(0, 0, -3, 0);
+                runningDot.Margin = new Thickness(0, 0, -4, 0);
                 break;
             default:
                 runningDot.HorizontalAlignment = HorizontalAlignment.Center;
                 runningDot.VerticalAlignment = VerticalAlignment.Bottom;
-                runningDot.Margin = new Thickness(0, 0, 0, -3);
+                runningDot.Margin = new Thickness(0, 0, 0, -4);
                 break;
         }
 
@@ -3801,7 +3816,7 @@ public partial class DockWindow : Window
         public ScaleTransform ScaleTransform { get; }
         public TranslateTransform OffsetTransform { get; }
         public TranslateTransform BounceTransform { get; }
-        public Ellipse? RunningDot { get; }
+        public FrameworkElement? RunningDot { get; }
         public IntPtr RunningHwnd { get; set; }
 
         public DockSlot(
@@ -3812,7 +3827,7 @@ public partial class DockWindow : Window
             ScaleTransform scaleTransform,
             TranslateTransform offsetTransform,
             TranslateTransform bounceTransform,
-            Ellipse? runningDot = null)
+            FrameworkElement? runningDot = null)
         {
             Item = item;
             Element = element;
