@@ -3795,6 +3795,21 @@ public partial class DockWindow : Window
                             bool running = RunningAppDetector.IsItemRunning(slot.Item, snap, out IntPtr hwnd);
                             slot.RunningHwnd = running ? hwnd : IntPtr.Zero;
                             slot.RunningDot.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+
+                            if (slot.Item.Type == DockItemType.Group)
+                            {
+                                var runningTitles = RunningAppDetector.GetRunningChildTitles(slot.Item, snap);
+                                string summary = runningTitles.Count > 0
+                                    ? $"起動中: {string.Join(" / ", runningTitles)}"
+                                    : string.Empty;
+                                if (!string.Equals(slot.LastRunningSummary, summary, StringComparison.Ordinal))
+                                {
+                                    slot.LastRunningSummary = summary;
+                                    slot.Element.ToolTip = string.IsNullOrEmpty(summary)
+                                        ? CreateStyledToolTip(slot.Item.Title)
+                                        : CreateStyledToolTip($"{slot.Item.Title}\n{summary}");
+                                }
+                            }
                         }
                     }
                     finally
@@ -3818,6 +3833,7 @@ public partial class DockWindow : Window
         public TranslateTransform BounceTransform { get; }
         public FrameworkElement? RunningDot { get; }
         public IntPtr RunningHwnd { get; set; }
+        public string? LastRunningSummary { get; set; }
 
         public DockSlot(
             DockItem? item,

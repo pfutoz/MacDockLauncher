@@ -83,9 +83,18 @@ public static class RunningAppDetector
             EnumWindows((hwnd, lParam) =>
             {
                 _ = lParam;
-                if (!IsWindowVisible(hwnd))
+                if (!IsWindowVisible(hwnd) || IsWindowCloaked(hwnd))
                 {
                     return true;
+                }
+
+                // 最小化中でないのに幅・高さが0の隠しヘルパーウィンドウを除外
+                if (!IsIconic(hwnd) && GetWindowRect(hwnd, out RECT rect))
+                {
+                    if ((rect.Right - rect.Left) <= 0 || (rect.Bottom - rect.Top) <= 0)
+                    {
+                        return true;
+                    }
                 }
 
                 _ = GetWindowThreadProcessId(hwnd, out uint pid);
@@ -160,6 +169,29 @@ public static class RunningAppDetector
         return false;
     }
 
+    public static IReadOnlyList<string> GetRunningChildTitles(DockItem group, RunningAppSnapshot snapshot)
+    {
+        var result = new List<string>();
+        if (group is null || group.Type != DockItemType.Group || group.Children is null || snapshot is null)
+        {
+            return result;
+        }
+
+        foreach (DockItem child in group.Children)
+        {
+            if (child.Type == DockItemType.App && IsAppRunning(child, snapshot, out _))
+            {
+                string title = string.IsNullOrWhiteSpace(child.Title) ? child.TargetPath : child.Title;
+                if (!result.Contains(title, StringComparer.OrdinalIgnoreCase))
+                {
+                    result.Add(title);
+                }
+            }
+        }
+
+        return result;
+    }
+
     public static string NormalizeProcessName(string? rawName)
     {
         if (string.IsNullOrWhiteSpace(rawName))
@@ -188,7 +220,15 @@ public static class RunningAppDetector
         string ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext == ".exe")
         {
-            return NormalizeProcessName(path);
+            string proc = NormalizeProcessName(path);
+            // explorer.exe shell:MyComputerFolder 等の引数付きショートカットは
+            // 通常のフォルダウィンドウ開閉と同一視しない（Classicグループの誤点灯防止）
+            if (proc.Equals("explorer", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(item.Arguments))
+            {
+                return string.Empty;
+            }
+            return proc;
         }
 
         if (ext == ".lnk")
@@ -259,6 +299,37 @@ public static class RunningAppDetector
 
         return string.Empty;
     }
+
+    private const int DWMWA_CLOAKED = 14;
+
+    private static bool IsWindowCloaked(IntPtr hwnd)
+    {
+        try
+        {
+            int hr = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int));
+            return hr == 0 && cloaked != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 

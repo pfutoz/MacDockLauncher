@@ -509,6 +509,18 @@ public class GroupItemSorterAndWindowsSettingsTests
         Assert.False(RunningAppDetector.IsItemRunning(notepadItem, snap, out _));
         Assert.False(RunningAppDetector.IsItemRunning(explorerItem, snap, out _));
         Assert.True(RunningAppDetector.IsItemRunning(groupWithRunning, snap, out _));
+        Assert.Equal(new[] { "VSCode" }, RunningAppDetector.GetRunningChildTitles(groupWithRunning, snap));
+
+        // explorer.exe に shell: 引数がある項目（PC/ネットワーク/ゴミ箱）は通常のフォルダウィンドウ開閉で誤点灯しないこと
+        var snapWithFolder = new RunningAppSnapshot(
+            new System.Collections.Generic.Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["explorer_cabinet"] = new IntPtr(9999)
+            },
+            hasExplorerFolderWindow: true);
+        var pcShortcut = new DockItem { Type = DockItemType.App, Title = "PC", TargetPath = @"C:\Windows\explorer.exe", Arguments = "shell:MyComputerFolder" };
+        Assert.True(RunningAppDetector.IsItemRunning(explorerItem, snapWithFolder, out _));
+        Assert.False(RunningAppDetector.IsItemRunning(pcShortcut, snapWithFolder, out _));
     }
 
     [Fact]
