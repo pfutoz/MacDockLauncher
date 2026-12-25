@@ -88,6 +88,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 [Registry]
 ; HKA はユーザーモード時は HKCU、全ユーザーモード時は HKLM を自動選択してくれる賢い定数やで
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: """{app}\{#MyAppExeName}"""; Tasks: autostart; Flags: uninsdeletevalue
+; 全ユーザーモードで自動起動登録するときは、旧ユーザーモードの HKCU 側エントリを掃除して二重登録を防ぐで
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "{#MyAppName}"; Tasks: autostart; Flags: deletevalue; Check: IsAdminInstallMode
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfter}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

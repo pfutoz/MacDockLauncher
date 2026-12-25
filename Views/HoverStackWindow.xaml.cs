@@ -362,9 +362,12 @@ public partial class HoverStackWindow : Window
                 Margin = new Thickness(0, 1, 0, 1),
                 CornerRadius = new CornerRadius(7),
                 Background = Brushes.Transparent,
-                Cursor = Cursors.Hand,
-                ToolTip = entry.Item?.TargetPath
+                Cursor = Cursors.Hand
             };
+            if (entry.Item is not null)
+            {
+                DockToolTipHelper.AttachTwoStageToolTip(rowBorder, entry.Title, entry.Item.TargetPath);
+            }
 
             rowBorder.MouseEnter += (_, _) =>
             {
@@ -530,9 +533,12 @@ public partial class HoverStackWindow : Window
                 CornerRadius = new CornerRadius(10),
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
-                ToolTip = entry.Item?.TargetPath,
                 Child = stack
             };
+            if (entry.Item is not null)
+            {
+                DockToolTipHelper.AttachTwoStageToolTip(tile, entry.Title, entry.Item.TargetPath);
+            }
 
             tile.MouseEnter += (_, _) => tile.Background = hoverBg;
             tile.MouseLeave += (_, _) => tile.Background = Brushes.Transparent;
@@ -775,6 +781,10 @@ public partial class HoverStackWindow : Window
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand
         };
+        if (entry.Item is not null)
+        {
+            DockToolTipHelper.AttachTwoStageToolTip(grid, entry.Title, entry.Item.TargetPath);
+        }
 
         if (labelsOnLeft)
         {

@@ -933,5 +933,14 @@ public class RecentAndGroupTests
             }
         }
     }
+
+    [Fact]
+    public void DockToolTipHelper_TimingsAndFormatDetailText_WorkCorrectly()
+    {
+        Assert.Equal(430, DockToolTipHelper.InitialShowDelayMs);
+        Assert.Equal(800, DockToolTipHelper.FullPathRevealDelayMs);
+        Assert.Equal(@"C:\Tools\app.exe", DockToolTipHelper.FormatDetailText(@"C:\Tools\app.exe"));
+        Assert.Equal("https://example.com/", DockToolTipHelper.FormatDetailText("https://example.com/"));
+    }
 }
 

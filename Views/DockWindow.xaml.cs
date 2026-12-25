@@ -1611,17 +1611,13 @@ public partial class DockWindow : Window
             CornerRadius = new CornerRadius(12),
             Cursor = Cursors.Hand,
             Tag = item,
-            ToolTip = CreateTwoStageToolTip(item.Title, item.TargetPath),
             RenderTransformOrigin = GetEdgeTransformOrigin(),
             RenderTransform = txGroup,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
         ApplyIconSlotBackground(container, item);
-        // ツールチップ表示までの待機時間を標準(400ms)の約1/3(130ms)に短縮し、長めホバーでフルパスも出るで！
-        ToolTipService.SetInitialShowDelay(container, 130);
-        ToolTipService.SetBetweenShowDelay(container, 60);
-        ToolTipService.SetShowDuration(container, 15000);
+        DockToolTipHelper.AttachTwoStageToolTip(container, item.Title, item.TargetPath);
 
         container.ContextMenu = BuildItemContextMenu(item);
         container.PreviewMouseLeftButtonDown += ItemContainer_PreviewMouseLeftButtonDown;
@@ -1644,89 +1640,10 @@ public partial class DockWindow : Window
     }
 
     private static ToolTip CreateStyledToolTip(string text)
-    {
-        return new ToolTip
-        {
-            Content = text,
-            Background = new SolidColorBrush(Color.FromArgb(235, 15, 23, 42)),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(10, 5, 10, 5),
-            FontSize = 12.5,
-            FontWeight = FontWeights.SemiBold
-        };
-    }
+        => DockToolTipHelper.CreateStyledToolTip(text);
 
-    /// <summary>
-    /// 2段階ツールチップを生成するで！
-    /// 1段階目(130ms後): タイトルをサッと表示。
-    /// 2段階目(そのまま650msホバー): 下にフルパス（TargetPath）を展開表示する賢い仕様やで。
-    /// </summary>
     private static ToolTip CreateTwoStageToolTip(string title, string? fullPath)
-    {
-        if (string.IsNullOrWhiteSpace(fullPath) ||
-            string.Equals(title?.Trim(), fullPath.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            return CreateStyledToolTip(title ?? string.Empty);
-        }
-
-        var titleBlock = new TextBlock
-        {
-            Text = title ?? string.Empty,
-            Foreground = Brushes.White,
-            FontSize = 12.5,
-            FontWeight = FontWeights.SemiBold
-        };
-
-        var pathBlock = new TextBlock
-        {
-            Text = fullPath,
-            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
-            FontSize = 11.0,
-            FontWeight = FontWeights.Normal,
-            Margin = new Thickness(0, 3, 0, 0),
-            MaxWidth = 440,
-            TextWrapping = TextWrapping.Wrap,
-            Visibility = Visibility.Collapsed
-        };
-
-        var panel = new StackPanel { Orientation = Orientation.Vertical };
-        panel.Children.Add(titleBlock);
-        panel.Children.Add(pathBlock);
-
-        var tip = new ToolTip
-        {
-            Content = panel,
-            Background = new SolidColorBrush(Color.FromArgb(240, 15, 23, 42)),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(10, 6, 10, 6)
-        };
-
-        var expandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
-        expandTimer.Tick += (_, _) =>
-        {
-            expandTimer.Stop();
-            pathBlock.Visibility = Visibility.Visible;
-        };
-
-        tip.Opened += (_, _) =>
-        {
-            pathBlock.Visibility = Visibility.Collapsed;
-            expandTimer.Stop();
-            expandTimer.Start();
-        };
-
-        tip.Closed += (_, _) =>
-        {
-            expandTimer.Stop();
-            pathBlock.Visibility = Visibility.Collapsed;
-        };
-
-        return tip;
-    }
+        => DockToolTipHelper.CreateTwoStageToolTip(title, fullPath);
 
     /// <summary>
     /// WPF DirectX レンダラーの垂直同期（VSync）に合わせて毎フレーム走るGPUアニメーションの心臓部やで！
