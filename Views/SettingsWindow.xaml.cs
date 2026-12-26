@@ -23,6 +23,7 @@ public partial class SettingsWindow : Window
     private readonly Action<DockConfig> _onSaved;
     private readonly Action<UpdateCheckResult>? _onOpenUpdateDialog;
     private readonly DockConfig _workingConfig;
+    private Forms.Screen[] _availableScreens = Array.Empty<Forms.Screen>();
     private List<InstalledAppRow> _taskbarApps = new();
     private List<InstalledAppRow> _startupApps = new();
     private List<InstalledAppRow> _startMenuApps = new();
@@ -66,14 +67,18 @@ public partial class SettingsWindow : Window
             EdgeCombo.DisplayMemberPath = nameof(EnumChoice<DockEdge>.Label);
             EdgeCombo.SelectedIndex = Array.IndexOf(new[] { DockEdge.Top, DockEdge.Bottom, DockEdge.Left, DockEdge.Right }, _workingConfig.Edge);
 
-            Forms.Screen[] screens = Forms.Screen.AllScreens;
-            var monitorList = screens.Select((s, idx) =>
+            _availableScreens = Forms.Screen.AllScreens;
+            var monitorList = _availableScreens.Select((s, idx) =>
             {
                 (int w, int h) = ScreenEdgeMonitor.GetMonitorNativeResolution(s);
                 return $"ディスプレイ {idx + 1}{(s.Primary ? " (メイン)" : "")} - {w}x{h}";
             }).ToList();
             MonitorCombo.ItemsSource = monitorList;
-            MonitorCombo.SelectedIndex = Math.Clamp(_workingConfig.MonitorIndex, 0, Math.Max(0, monitorList.Count - 1));
+            int resolvedScreenIdx = ScreenEdgeMonitor.ResolveScreenIndex(
+                Array.ConvertAll(_availableScreens, s => (s.DeviceName, s.Primary)),
+                _workingConfig.MonitorIndex,
+                _workingConfig.MonitorDeviceName);
+            MonitorCombo.SelectedIndex = Math.Clamp(resolvedScreenIdx, 0, Math.Max(0, monitorList.Count - 1));
 
             var themeChoices = new[]
             {
@@ -858,6 +863,10 @@ public partial class SettingsWindow : Window
             _workingConfig.Edge = edgeChoice.Value;
         }
         _workingConfig.MonitorIndex = Math.Max(0, MonitorCombo.SelectedIndex);
+        if (_workingConfig.MonitorIndex < _availableScreens.Length)
+        {
+            _workingConfig.MonitorDeviceName = _availableScreens[_workingConfig.MonitorIndex].DeviceName;
+        }
         if (ThemeCombo.SelectedItem is EnumChoice<DockTheme> themeChoice)
         {
             _workingConfig.Theme = themeChoice.Value;
@@ -903,6 +912,7 @@ public partial class SettingsWindow : Window
     {
         dst.Edge = src.Edge;
         dst.MonitorIndex = src.MonitorIndex;
+        dst.MonitorDeviceName = src.MonitorDeviceName;
         dst.BaseIconSize = src.BaseIconSize;
         dst.MaxMagnification = src.MaxMagnification;
         dst.EnableMagnification = src.EnableMagnification;

@@ -102,8 +102,10 @@ public sealed class DockConfig
 {
     /// <summary>Dockを張り付ける画面の端</summary>
     public DockEdge Edge { get; set; } = DockEdge.Top;
-    /// <summary>マルチモニタのとき何番のディスプレイに出すか（0始まりやで）</summary>
+    /// <summary>マルチモニタのとき何番のディスプレイに出すか（0始まり・旧設定互換フォールバック用）</summary>
     public int MonitorIndex { get; set; } = 0;
+    /// <summary>マルチモニタ識別用のWindowsデバイス名（例: \\.\DISPLAY1）。再起動で配列順が変わっても見失わないための識別子</summary>
+    public string? MonitorDeviceName { get; set; }
     /// <summary>普段のアイコンサイズ（DIP単位）</summary>
     public double BaseIconSize { get; set; } = 48.0;
     /// <summary>マウス乗せたときの最大拡大倍率（最大4.5倍までアホほどデカくなるで！）</summary>

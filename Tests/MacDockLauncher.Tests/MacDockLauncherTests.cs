@@ -942,5 +942,55 @@ public class RecentAndGroupTests
         Assert.Equal(@"C:\Tools\app.exe", DockToolTipHelper.FormatDetailText(@"C:\Tools\app.exe"));
         Assert.Equal("https://example.com/", DockToolTipHelper.FormatDetailText("https://example.com/"));
     }
+
+    [Fact]
+    public void ScreenEdgeMonitor_ResolveScreenIndex_HandlesReorderDisconnectAndReconnect()
+    {
+        var screens = new (string DeviceName, bool IsPrimary)[]
+        {
+            (@"\\.\DISPLAY2", false),
+            (@"\\.\DISPLAY1", true),
+            (@"\\.\DISPLAY3", false)
+        };
+
+        // デバイス名指定がある場合は、MonitorIndex がズレていても正しいモニタを選択
+        Assert.Equal(2, ScreenEdgeMonitor.ResolveScreenIndex(screens, monitorIndex: 0, deviceName: @"\\.\DISPLAY3"));
+
+        // 指定モニタが外れた場合はメインモニタ（Primary）へ安全にフォールバック
+        var afterDisconnect = new (string DeviceName, bool IsPrimary)[]
+        {
+            (@"\\.\DISPLAY2", false),
+            (@"\\.\DISPLAY1", true)
+        };
+        Assert.Equal(1, ScreenEdgeMonitor.ResolveScreenIndex(afterDisconnect, monitorIndex: 2, deviceName: @"\\.\DISPLAY3"));
+
+        // 再接続されたら元のモニタへ自動復帰
+        Assert.Equal(2, ScreenEdgeMonitor.ResolveScreenIndex(screens, monitorIndex: 2, deviceName: @"\\.\DISPLAY3"));
+
+        // 旧設定（deviceName=null）は monitorIndex 互換
+        Assert.Equal(0, ScreenEdgeMonitor.ResolveScreenIndex(screens, monitorIndex: 0, deviceName: null));
+    }
+
+    [Fact]
+    public void ScreenEdgeMonitor_CalculateDockPhysicalPosition_StaysInsideMixedDpiTargetMonitor()
+    {
+        // 左サブモニタ（100% DPI, X=-2560, Y=-111, 2560x1440）
+        var leftMon = new System.Drawing.Rectangle(-2560, -111, 2560, 1440);
+        var posLeft = ScreenEdgeMonitor.CalculateDockPhysicalPosition(leftMon, 800, 140, 1.0, 1.0, DockEdge.Top);
+        Assert.Equal(-2560 + (2560 - 800) / 2, posLeft.X);
+        Assert.Equal(-111 - 10, posLeft.Y);
+
+        // 右サブモニタ（100% DPI, X=3840, Y=0, 1920x1080）
+        var rightMon = new System.Drawing.Rectangle(3840, 0, 1920, 1080);
+        var posRight = ScreenEdgeMonitor.CalculateDockPhysicalPosition(rightMon, 800, 140, 1.0, 1.0, DockEdge.Top);
+        Assert.Equal(3840 + (1920 - 800) / 2, posRight.X);
+        Assert.Equal(-10, posRight.Y);
+
+        // メイン4Kモニタ（125% DPI, X=0, Y=0, 3840x2160）
+        var mainMon = new System.Drawing.Rectangle(0, 0, 3840, 2160);
+        var posMain = ScreenEdgeMonitor.CalculateDockPhysicalPosition(mainMon, 800, 140, 1.25, 1.25, DockEdge.Top);
+        Assert.Equal((3840 - 1000) / 2, posMain.X);
+        Assert.Equal(-12, posMain.Y); // Math.Round(-10 * 1.25) = -12 (ToEven)
+    }
 }
 

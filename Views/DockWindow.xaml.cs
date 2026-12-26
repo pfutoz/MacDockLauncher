@@ -87,6 +87,7 @@ public partial class DockWindow : Window
     private readonly DispatcherTimer _updateCheckTimer;
     private readonly DispatcherTimer _trayClockTimer;
     private readonly DispatcherTimer _runningAppsTimer;
+    private readonly DispatcherTimer _displayChangeDebounceTimer;
     private bool _isRefreshingRunningApps;
     private string? _pendingHoverKey;
     private Action? _pendingHoverAction;
@@ -167,6 +168,30 @@ public partial class DockWindow : Window
 
         _runningAppsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _runningAppsTimer.Tick += (_, _) => RefreshRunningDotsAsync();
+
+        _displayChangeDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
+        _displayChangeDebounceTimer.Tick += (_, _) =>
+        {
+            _displayChangeDebounceTimer.Stop();
+            ApplyConfig(_config, showImmediately: _isShown || _config.AlwaysVisible);
+        };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            _displayChangeDebounceTimer.Stop();
+            _displayChangeDebounceTimer.Start();
+        });
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        // 異DPIモニタ間を移動した直後にWPFがDPI再計算を適用するため、確定後に物理座標へ再整列する
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(RepositionWindow));
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -180,6 +205,7 @@ public partial class DockWindow : Window
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);
         UpdateGlobalHotkeyRegistration();
+        RepositionWindow();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -326,6 +352,8 @@ public partial class DockWindow : Window
 
         _trayClockTimer.Stop();
         _runningAppsTimer.Stop();
+        _displayChangeDebounceTimer.Stop();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
 
         _isAnimatingOut = true;
         _isShown = false;
@@ -346,6 +374,8 @@ public partial class DockWindow : Window
         _updateCheckTimer.Stop();
         _trayClockTimer.Stop();
         _runningAppsTimer.Stop();
+        _displayChangeDebounceTimer.Stop();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         CloseHoverStackImmediate();
         HideDragRemoveBadge();
         StopVSyncRendering();
@@ -619,10 +649,8 @@ public partial class DockWindow : Window
         }
 
         // 拡大時にアイコンがバーの外側へ完全に飛び出せる十分な固定透明キャンバスを確保
-        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
-        DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
-        double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config);
+        (double scaleX, double scaleY) = ScreenEdgeMonitor.GetMonitorDpiScale(screen);
         double screenMain = isHorizontal ? screen.Bounds.Width / scaleX : screen.Bounds.Height / scaleY;
 
         double expandMargin = _config.EnableMagnification ? Math.Max(96.0, (maxMag - 1.0) * baseSize * 3.4) : 40.0;
@@ -1888,10 +1916,8 @@ public partial class DockWindow : Window
     /// </summary>
     private void UpdateLayoutMetrics()
     {
-        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
-        DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
-        double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config);
+        (double scaleX, double scaleY) = ScreenEdgeMonitor.GetMonitorDpiScale(screen);
 
         bool isHorizontal = _config.Edge is DockEdge.Top or DockEdge.Bottom;
         double screenExtent = isHorizontal
@@ -1945,39 +1971,31 @@ public partial class DockWindow : Window
 
     private void RepositionWindow()
     {
-        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config.MonitorIndex);
-        DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        double scaleX = dpi.DpiScaleX <= 0 ? 1.0 : dpi.DpiScaleX;
-        double scaleY = dpi.DpiScaleY <= 0 ? 1.0 : dpi.DpiScaleY;
+        Forms.Screen screen = ScreenEdgeMonitor.GetTargetScreen(_config);
+        (double scaleX, double scaleY) = ScreenEdgeMonitor.GetMonitorDpiScale(screen);
 
-        double scrLeft = screen.Bounds.Left / scaleX;
-        double scrTop = screen.Bounds.Top / scaleY;
-        double scrW = screen.Bounds.Width / scaleX;
-        double scrH = screen.Bounds.Height / scaleY;
-
-        double winW = ActualWidth > 0 ? ActualWidth : DesiredSize.Width;
-        double winH = ActualHeight > 0 ? ActualHeight : DesiredSize.Height;
+        double winW = ActualWidth > 0 ? ActualWidth : (Width > 0 && !double.IsNaN(Width) ? Width : DesiredSize.Width);
+        double winH = ActualHeight > 0 ? ActualHeight : (Height > 0 && !double.IsNaN(Height) ? Height : DesiredSize.Height);
 
         const double edgeGap = -10.0; // RootGrid の影マージン(18px)を吸収して端から約8pxに配置
+        Drawing.Point physPos = ScreenEdgeMonitor.CalculateDockPhysicalPosition(
+            screen.Bounds,
+            winW,
+            winH,
+            scaleX,
+            scaleY,
+            _config.Edge,
+            edgeGap);
 
-        switch (_config.Edge)
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
         {
-            case DockEdge.Top:
-                Left = scrLeft + (scrW - winW) / 2.0;
-                Top = scrTop + edgeGap;
-                break;
-            case DockEdge.Bottom:
-                Left = scrLeft + (scrW - winW) / 2.0;
-                Top = scrTop + scrH - winH - edgeGap;
-                break;
-            case DockEdge.Left:
-                Left = scrLeft + edgeGap;
-                Top = scrTop + (scrH - winH) / 2.0;
-                break;
-            case DockEdge.Right:
-                Left = scrLeft + scrW - winW - edgeGap;
-                Top = scrTop + (scrH - winH) / 2.0;
-                break;
+            SetWindowPos(hwnd, IntPtr.Zero, physPos.X, physPos.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        else
+        {
+            Left = physPos.X / scaleX;
+            Top = physPos.Y / scaleY;
         }
     }
 
@@ -3782,6 +3800,14 @@ public partial class DockWindow : Window
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
