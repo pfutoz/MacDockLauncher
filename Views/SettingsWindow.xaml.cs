@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -18,16 +21,28 @@ namespace MacDockLauncher.Views;
 
 public partial class SettingsWindow : Window
 {
+    private enum CandidateSource
+    {
+        Taskbar,
+        Startup,
+        Apps,
+        PopularSites
+    }
+
     private readonly ConfigService _configService;
     private readonly Action<DockConfig, bool>? _onPreview;
     private readonly Action<DockConfig> _onSaved;
     private readonly Action<UpdateCheckResult>? _onOpenUpdateDialog;
     private readonly DockConfig _workingConfig;
     private Forms.Screen[] _availableScreens = Array.Empty<Forms.Screen>();
-    private List<InstalledAppRow> _taskbarApps = new();
-    private List<InstalledAppRow> _startupApps = new();
-    private List<InstalledAppRow> _startMenuApps = new();
-    private List<PopularSiteRow> _popularSites = new();
+
+    private CandidateSource _activeSource = CandidateSource.Taskbar;
+    private List<CandidateRow> _taskbarRows = new();
+    private List<CandidateRow> _startupRows = new();
+    private List<CandidateRow> _appRows = new();
+    private List<CandidateRow> _popularRows = new();
+    private List<CandidateRow> _currentVisibleCandidates = new();
+
     private bool _isPopulating;
     private int _secretClickCount;
     private DateTime _lastSecretClickUtc = DateTime.MinValue;
@@ -40,6 +55,7 @@ public partial class SettingsWindow : Window
         Action<UpdateCheckResult>? onOpenUpdateDialog = null)
     {
         InitializeComponent();
+        FitWindowToWorkArea();
 
         _configService = configService;
         _onPreview = onPreview;
@@ -49,7 +65,21 @@ public partial class SettingsWindow : Window
 
         PopulateControls();
         InitializePopularSites();
+        SetActiveSource(CandidateSource.Taskbar);
         LoadInstalledAppsAsync();
+    }
+
+    private void FitWindowToWorkArea()
+    {
+        Rect wa = SystemParameters.WorkArea;
+        if (wa.Width > 0 && Width > wa.Width - 40)
+        {
+            Width = Math.Max(MinWidth, wa.Width - 40);
+        }
+        if (wa.Height > 0 && Height > wa.Height - 40)
+        {
+            Height = Math.Max(MinHeight, wa.Height - 40);
+        }
     }
 
     private void PopulateControls()
@@ -204,11 +234,13 @@ public partial class SettingsWindow : Window
     private void RefreshItemsList(int? selectIndex = null)
     {
         ItemsListBox.ItemsSource = _workingConfig.Items.Select(i => new ItemRow(i)).ToList();
+        RegisteredCountText.Text = $"{_workingConfig.Items.Count} 件";
         if (selectIndex.HasValue && selectIndex.Value >= 0 && selectIndex.Value < _workingConfig.Items.Count)
         {
             ItemsListBox.SelectedIndex = selectIndex.Value;
         }
         RefreshAddTargetCombo();
+        RefreshRegisteredFlags();
     }
 
     private void RefreshAddTargetCombo()
@@ -216,14 +248,17 @@ public partial class SettingsWindow : Window
         var choices = new List<TargetChoice> { new(null, "Dock本体（ルート）") };
         foreach (DockItem grp in _workingConfig.Items.Where(x => x.Type == DockItemType.Group))
         {
-            choices.Add(new TargetChoice(grp.Id, $"📁 {grp.Title}"));
+            choices.Add(new TargetChoice(grp.Id, $"📁 {grp.Title} ({grp.Children.Count}件)"));
         }
 
-        SyncTargetCombo(TaskbarTargetCombo, choices);
-        SyncTargetCombo(StartupTargetCombo, choices);
-        SyncTargetCombo(AddTargetCombo, choices);
-        SyncTargetCombo(PopularTargetCombo, choices);
+        string? prevId = (UnifiedTargetCombo.SelectedItem as TargetChoice)?.GroupId;
+        UnifiedTargetCombo.ItemsSource = choices;
+        UnifiedTargetCombo.DisplayMemberPath = nameof(TargetChoice.Label);
+        int matchIdx = choices.FindIndex(c => c.GroupId == prevId);
+        UnifiedTargetCombo.SelectedIndex = matchIdx >= 0 ? matchIdx : 0;
     }
+
+    // --- 統合「アイテム登録」左ペイン（候補カタログ＆複数選択一括追加） ---
 
     private void InitializePopularSites()
     {
@@ -232,113 +267,24 @@ public partial class SettingsWindow : Window
         PopularCategoryCombo.ItemsSource = categoryChoices;
         PopularCategoryCombo.SelectedIndex = 0;
 
-        _popularSites = PopularWebSitesService.AllSites
-            .Select(s => new PopularSiteRow(s, PopularWebSitesService.CreateBrandIcon(s)))
+        _popularRows = PopularWebSitesService.AllSites
+            .Select(s => new CandidateRow(
+                DockItemType.Url,
+                s.Title,
+                s.Url,
+                s.Url,
+                s.Category,
+                s.Keywords,
+                PopularWebSitesService.CreateBrandIcon(s)))
             .ToList();
 
-        ApplyPopularSiteFilter();
-        PopularSiteStatusText.Text = $"日本の定番サイト {_popularSites.Count} 件を {PopularWebSitesService.Categories.Count} カテゴリで収録しています。";
-    }
-
-    private void ApplyPopularSiteFilter()
-    {
-        if (_popularSites.Count == 0)
-        {
-            return;
-        }
-
-        string? selectedCat = PopularCategoryCombo.SelectedItem as string;
-        string q = (PopularSiteSearchBox.Text ?? string.Empty).Trim();
-
-        IEnumerable<PopularSiteRow> query = _popularSites;
-        if (!string.IsNullOrWhiteSpace(selectedCat) && selectedCat != "すべてのカテゴリ")
-        {
-            query = query.Where(r => r.Site.Category == selectedCat);
-        }
-
-        if (!string.IsNullOrEmpty(q))
-        {
-            query = query.Where(r =>
-                r.Site.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                r.Site.Domain.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                r.Site.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                r.Site.Category.Contains(q, StringComparison.OrdinalIgnoreCase));
-        }
-
-        var view = new ListCollectionView(query.ToList());
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(PopularSiteRow.Category)));
-        PopularSitesListBox.ItemsSource = view;
-    }
-
-    private void PopularCategoryCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (IsLoaded)
-        {
-            ApplyPopularSiteFilter();
-        }
-    }
-
-    private void PopularSiteSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyPopularSiteFilter();
-
-    private void QuickAddPopularSiteBtn_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is PopularSiteRow row)
-        {
-            AddPopularSiteToTarget(row.Site);
-        }
-    }
-
-    private void PopularSitesListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (PopularSitesListBox.SelectedItem is PopularSiteRow row)
-        {
-            AddPopularSiteToTarget(row.Site);
-        }
-    }
-
-    private void AddPopularSiteToTarget(PopularWebSite site)
-    {
-        var newItem = new DockItem
-        {
-            Type = DockItemType.Url,
-            Title = site.Title,
-            TargetPath = site.Url
-        };
-
-        var target = PopularTargetCombo.SelectedItem as TargetChoice;
-        if (target?.GroupId is not null)
-        {
-            DockItem? grp = _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group);
-            if (grp is not null)
-            {
-                grp.Children.Add(newItem);
-                RefreshItemsList();
-                TriggerPreview();
-                PopularSiteStatusText.Text = $"✅ 「{site.Title}」を「📁 {grp.Title}」へプレビュー追加しました（「適用して閉じる」で保存）";
-                return;
-            }
-        }
-
-        _workingConfig.Items.Add(newItem);
-        RefreshItemsList(_workingConfig.Items.Count - 1);
-        TriggerPreview();
-        PopularSiteStatusText.Text = $"✅ 「{site.Title}」をDock本体へプレビュー追加しました（「適用して閉じる」で保存）";
-    }
-
-    private static void SyncTargetCombo(ComboBox combo, List<TargetChoice> choices)
-    {
-        string? prevId = (combo.SelectedItem as TargetChoice)?.GroupId;
-        combo.ItemsSource = choices;
-        combo.DisplayMemberPath = nameof(TargetChoice.Label);
-        int matchIdx = choices.FindIndex(c => c.GroupId == prevId);
-        combo.SelectedIndex = matchIdx >= 0 ? matchIdx : 0;
+        UpdateSourcePillLabels();
+        RefreshRegisteredFlags();
     }
 
     private async void LoadInstalledAppsAsync()
     {
-        TaskbarStatusText.Text = "タスクバーのピン留めアプリをスキャン中...";
-        StartupStatusText.Text = "スタートアップアプリをスキャン中...";
-        AppAddStatusText.Text = "スタートメニューのアプリをスキャン中...";
+        CandidateStatusText.Text = "PC内のタスクバー・スタートアップ・アプリ一覧をスキャン中...";
 
         var (taskbarEntries, startupEntries, startMenuEntries) = await Task.Run(() => (
             InstalledAppsService.GetTaskbarPinnedApps(),
@@ -346,168 +292,370 @@ public partial class SettingsWindow : Window
             InstalledAppsService.GetStartMenuApps()
         ));
 
-        _taskbarApps = ToRows(taskbarEntries);
-        _startupApps = ToRows(startupEntries);
-        _startMenuApps = ToRows(startMenuEntries);
+        _taskbarRows = ToCandidateRows(taskbarEntries);
+        _startupRows = ToCandidateRows(startupEntries);
+        _appRows = ToCandidateRows(startMenuEntries);
 
-        ApplyTaskbarFilter();
-        ApplyStartupFilter();
-        ApplyAppFilter();
-
-        TaskbarStatusText.Text = $"{_taskbarApps.Count} 件のタスクバーアプリが見つかりました。";
-        StartupStatusText.Text = $"{_startupApps.Count} 件のスタートアップアプリが見つかりました。";
-        AppAddStatusText.Text = $"{_startMenuApps.Count} 件のアプリが見つかりました。";
+        UpdateSourcePillLabels();
+        RefreshRegisteredFlags();
+        ApplyCandidateFilter();
     }
 
-    private static List<InstalledAppRow> ToRows(List<InstalledAppEntry> entries)
-        => entries.Select(e => new InstalledAppRow(
-            e,
+    private static List<CandidateRow> ToCandidateRows(List<InstalledAppEntry> entries)
+        => entries.Select(e => new CandidateRow(
+            DockItemType.App,
+            e.Title,
+            e.ShortcutPath,
+            string.IsNullOrWhiteSpace(e.Category) ? e.ShortcutPath : e.Category,
+            e.Category,
+            string.Empty,
             IconExtractor.GetIcon(new DockItem { Type = DockItemType.App, Title = e.Title, TargetPath = e.ShortcutPath })
         )).ToList();
 
-    private void ApplyTaskbarFilter()
-        => TaskbarAppsListBox.ItemsSource = FilterRows(_taskbarApps, TaskbarSearchBox.Text);
-
-    private void ApplyStartupFilter()
-        => StartupAppsListBox.ItemsSource = FilterRows(_startupApps, StartupSearchBox.Text);
-
-    private void ApplyAppFilter()
-        => InstalledAppsListBox.ItemsSource = FilterRows(_startMenuApps, AppSearchBox.Text);
-
-    private static List<InstalledAppRow> FilterRows(List<InstalledAppRow> source, string? rawQuery)
+    private void UpdateSourcePillLabels()
     {
-        string q = (rawQuery ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(q))
-        {
-            return source;
-        }
-
-        return source
-            .Where(a => a.Entry.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                        a.Entry.Category.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        SourceTaskbarBtn.Content = $"📌 タスクバー ({_taskbarRows.Count})";
+        SourceStartupBtn.Content = $"🚀 スタートアップ ({_startupRows.Count})";
+        SourceAppsBtn.Content = $"📦 アプリ一覧 ({_appRows.Count})";
+        SourcePopularBtn.Content = $"🌐 定番サイト ({_popularRows.Count})";
     }
 
-    private void TaskbarSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyTaskbarFilter();
+    private void SourcePill_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse(tag, out CandidateSource src))
+        {
+            SetActiveSource(src);
+        }
+    }
 
-    private void StartupSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyStartupFilter();
+    private void SetActiveSource(CandidateSource source)
+    {
+        _activeSource = source;
+        SourceTaskbarBtn.IsChecked = source == CandidateSource.Taskbar;
+        SourceStartupBtn.IsChecked = source == CandidateSource.Startup;
+        SourceAppsBtn.IsChecked = source == CandidateSource.Apps;
+        SourcePopularBtn.IsChecked = source == CandidateSource.PopularSites;
 
-    private void AppSearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyAppFilter();
+        PopularCategoryCombo.Visibility = source == CandidateSource.PopularSites
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        BulkAddAllUnregisteredBtn.Visibility = source is CandidateSource.Taskbar or CandidateSource.Startup
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        ApplyCandidateFilter();
+    }
+
+    private List<CandidateRow> GetActiveSourceRows() => _activeSource switch
+    {
+        CandidateSource.Taskbar => _taskbarRows,
+        CandidateSource.Startup => _startupRows,
+        CandidateSource.Apps => _appRows,
+        CandidateSource.PopularSites => _popularRows,
+        _ => _appRows
+    };
+
+    private string GetActiveSourceLabel() => _activeSource switch
+    {
+        CandidateSource.Taskbar => "タスクバー",
+        CandidateSource.Startup => "スタートアップ",
+        CandidateSource.Apps => "アプリ一覧",
+        CandidateSource.PopularSites => "定番サイト",
+        _ => "候補"
+    };
+
+    private void ApplyCandidateFilter()
+    {
+        List<CandidateRow> source = GetActiveSourceRows();
+        string q = (CandidateSearchBox.Text ?? string.Empty).Trim();
+        IEnumerable<CandidateRow> query = source;
+
+        if (_activeSource == CandidateSource.PopularSites)
+        {
+            string? selectedCat = PopularCategoryCombo.SelectedItem as string;
+            if (!string.IsNullOrWhiteSpace(selectedCat) && selectedCat != "すべてのカテゴリ")
+            {
+                query = query.Where(r => r.Category == selectedCat);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(q))
+        {
+            query = query.Where(r =>
+                r.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                r.TargetPath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                r.Category.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                r.SearchKeywords.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _currentVisibleCandidates = query.ToList();
+
+        if (_activeSource == CandidateSource.PopularSites)
+        {
+            var view = new ListCollectionView(_currentVisibleCandidates);
+            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(CandidateRow.Category)));
+            CandidatesListBox.ItemsSource = view;
+        }
+        else
+        {
+            CandidatesListBox.ItemsSource = _currentVisibleCandidates;
+        }
+
+        UpdateSelectionSummary();
+        CandidateStatusText.Text = $"{GetActiveSourceLabel()}: {_currentVisibleCandidates.Count} 件表示中（全 {source.Count} 件）";
+    }
+
+    private void RefreshRegisteredFlags()
+    {
+        var registeredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var registeredTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Collect(IEnumerable<DockItem> items)
+        {
+            foreach (DockItem item in items)
+            {
+                if (item.Type == DockItemType.Group)
+                {
+                    Collect(item.Children);
+                }
+                else if (item.Type is DockItemType.App or DockItemType.Url or DockItemType.Folder)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.TargetPath))
+                    {
+                        registeredPaths.Add(item.TargetPath.Trim());
+                    }
+                    if (!string.IsNullOrWhiteSpace(item.Title))
+                    {
+                        registeredTitles.Add(item.Title.Trim());
+                    }
+                }
+            }
+        }
+
+        Collect(_workingConfig.Items);
+
+        foreach (List<CandidateRow> list in new[] { _taskbarRows, _startupRows, _appRows, _popularRows })
+        {
+            foreach (CandidateRow row in list)
+            {
+                row.IsAlreadyRegistered =
+                    registeredPaths.Contains(row.TargetPath.Trim()) ||
+                    registeredTitles.Contains(row.Title.Trim());
+            }
+        }
+    }
+
+    private void CandidateSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            ApplyCandidateFilter();
+        }
+    }
+
+    private void PopularCategoryCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            ApplyCandidateFilter();
+        }
+    }
+
+    private void CandidateCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateSelectionSummary();
+    }
+
+    private void SelectAllVisibleCheck_Click(object sender, RoutedEventArgs e)
+    {
+        bool check = SelectAllVisibleCheck.IsChecked == true;
+        foreach (CandidateRow row in _currentVisibleCandidates)
+        {
+            row.IsSelected = check && !row.IsAlreadyRegistered;
+        }
+        UpdateSelectionSummary();
+    }
+
+    private void UpdateSelectionSummary()
+    {
+        int selectedCount = GetActiveSourceRows().Count(r => r.IsSelected);
+        SelectedCountText.Text = $"選択中: {selectedCount} 件";
+        AddSelectedBtn.IsEnabled = selectedCount > 0;
+        AddSelectedAsGroupBtn.IsEnabled = selectedCount > 0;
+        AddSelectedBtn.Content = selectedCount > 0
+            ? $"➕ 選択した {selectedCount} 件をまとめて追加 →"
+            : "➕ 選択したアイテムをまとめて追加 →";
+
+        int visibleUnregistered = _currentVisibleCandidates.Count(r => !r.IsAlreadyRegistered);
+        int visibleSelected = _currentVisibleCandidates.Count(r => r.IsSelected);
+        SelectAllVisibleCheck.IsChecked = visibleUnregistered > 0 && visibleSelected >= visibleUnregistered;
+    }
 
     private void RescanAppsBtn_Click(object sender, RoutedEventArgs e) => LoadInstalledAppsAsync();
 
-    private void BulkAddTaskbarBtn_Click(object sender, RoutedEventArgs e)
-        => BulkAddEntries(_taskbarApps.Select(a => a.Entry).ToList(), TaskbarTargetCombo, TaskbarStatusText, "タスクバー");
-
-    private void BulkAddStartupBtn_Click(object sender, RoutedEventArgs e)
-        => BulkAddEntries(_startupApps.Select(a => a.Entry).ToList(), StartupTargetCombo, StartupStatusText, "スタートアップ");
-
-    private void BulkAddEntries(List<InstalledAppEntry> entries, ComboBox targetCombo, TextBlock statusText, string sourceLabel)
+    private void QuickAddCandidateBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (entries.Count == 0)
+        if (sender is Button btn && btn.Tag is CandidateRow row)
         {
-            statusText.Text = $"{sourceLabel}に登録されているアプリが見つかりませんでした。";
+            AddCandidatesToTarget(new[] { row }, targetGroupOverride: null);
+        }
+    }
+
+    private void CandidatesListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (CandidatesListBox.SelectedItem is CandidateRow row)
+        {
+            AddCandidatesToTarget(new[] { row }, targetGroupOverride: null);
+        }
+    }
+
+    private void AddSelectedCandidatesBtn_Click(object sender, RoutedEventArgs e)
+    {
+        List<CandidateRow> selected = GetActiveSourceRows().Where(r => r.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
             return;
         }
 
-        var target = targetCombo.SelectedItem as TargetChoice;
-        DockItem? targetGroup = target?.GroupId is not null
-            ? _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group)
-            : null;
-        List<DockItem> destList = targetGroup?.Children ?? _workingConfig.Items;
-
-        int added = 0;
-        foreach (InstalledAppEntry entry in entries)
+        AddCandidatesToTarget(selected, targetGroupOverride: null);
+        foreach (CandidateRow r in selected)
         {
-            bool exists = destList.Any(x =>
-                x.Type == DockItemType.App &&
-                (x.TargetPath.Equals(entry.ShortcutPath, StringComparison.OrdinalIgnoreCase) ||
-                 x.Title.Equals(entry.Title, StringComparison.OrdinalIgnoreCase)));
-            if (exists)
+            r.IsSelected = false;
+        }
+        UpdateSelectionSummary();
+    }
+
+    private void AddSelectedAsNewGroupBtn_Click(object sender, RoutedEventArgs e)
+    {
+        List<CandidateRow> selected = GetActiveSourceRows().Where(r => r.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            return;
+        }
+
+        string? groupName = PromptTextDialog("新規グループ名", "作成するグループの名前を入力してください:", $"{GetActiveSourceLabel()}");
+        if (string.IsNullOrWhiteSpace(groupName))
+        {
+            return;
+        }
+
+        var newGroup = new DockItem
+        {
+            Type = DockItemType.Group,
+            Title = groupName.Trim()
+        };
+        _workingConfig.Items.Add(newGroup);
+
+        AddCandidatesToTarget(selected, targetGroupOverride: newGroup);
+        foreach (CandidateRow r in selected)
+        {
+            r.IsSelected = false;
+        }
+        UpdateSelectionSummary();
+    }
+
+    private void BulkAddCurrentSourceBtn_Click(object sender, RoutedEventArgs e)
+    {
+        List<CandidateRow> unregistered = GetActiveSourceRows().Where(r => !r.IsAlreadyRegistered).ToList();
+        if (unregistered.Count == 0)
+        {
+            CandidateStatusText.Text = $"{GetActiveSourceLabel()}の項目はすでにすべて登録済みです。";
+            return;
+        }
+
+        AddCandidatesToTarget(unregistered, targetGroupOverride: null);
+    }
+
+    private void AddCandidatesToTarget(IReadOnlyList<CandidateRow> candidates, DockItem? targetGroupOverride)
+    {
+        DockItem? targetGroup = targetGroupOverride;
+        if (targetGroup is null)
+        {
+            var target = UnifiedTargetCombo.SelectedItem as TargetChoice;
+            if (target?.GroupId is not null)
+            {
+                targetGroup = _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group);
+            }
+        }
+
+        List<DockItem> destList = targetGroup?.Children ?? _workingConfig.Items;
+        int added = 0;
+
+        foreach (CandidateRow row in candidates)
+        {
+            bool existsInDest = destList.Any(x =>
+                x.Type == row.ItemType &&
+                (x.TargetPath.Equals(row.TargetPath, StringComparison.OrdinalIgnoreCase) ||
+                 x.Title.Equals(row.Title, StringComparison.OrdinalIgnoreCase)));
+            if (existsInDest && candidates.Count > 1)
             {
                 continue;
             }
 
             destList.Add(new DockItem
             {
-                Type = DockItemType.App,
-                Title = entry.Title,
-                TargetPath = entry.ShortcutPath
+                Type = row.ItemType,
+                Title = row.Title,
+                TargetPath = row.TargetPath
             });
             added++;
         }
 
         if (added > 0)
         {
-            RefreshItemsList();
+            RefreshItemsList(targetGroup is null ? _workingConfig.Items.Count - 1 : null);
             TriggerPreview();
             string destLabel = targetGroup is not null ? $"「📁 {targetGroup.Title}」" : "Dock本体";
-            statusText.Text = $"✅ {sourceLabel}から {added} 件を{destLabel}へプレビュー追加しました（「適用して閉じる」で保存）";
+            CandidateStatusText.Text = added == 1
+                ? $"✅ 「{candidates[0].Title}」を{destLabel}へ追加しました（プレビュー反映済）"
+                : $"✅ {added} 件を{destLabel}へまとめて追加しました（プレビュー反映済）";
         }
         else
         {
-            statusText.Text = $"{sourceLabel}のアプリはすでにすべて登録済みです。";
+            CandidateStatusText.Text = "選択されたアイテムは追加先にすでに登録済みです。";
         }
     }
 
-    private void QuickAddAppBtn_Click(object sender, RoutedEventArgs e)
+    private string? PromptTextDialog(string title, string prompt, string defaultValue)
     {
-        if (sender is Button btn && btn.Tag is InstalledAppRow row)
+        var win = new Window
         {
-            AddInstalledAppToTarget(row.Entry);
-        }
-    }
-
-    private void AppListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is ListBox lb && lb.SelectedItem is InstalledAppRow row)
-        {
-            AddInstalledAppToTarget(row.Entry);
-        }
-    }
-
-    private void AddInstalledAppToTarget(InstalledAppEntry entry)
-    {
-        (ComboBox targetCombo, TextBlock statusText) = entry.Source switch
-        {
-            AppSourceKind.TaskbarPinned => (TaskbarTargetCombo, TaskbarStatusText),
-            AppSourceKind.Startup => (StartupTargetCombo, StartupStatusText),
-            _ => (AddTargetCombo, AppAddStatusText)
+            Title = title,
+            Owner = this,
+            Width = 380,
+            Height = 165,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = new SolidColorBrush(Color.FromRgb(248, 250, 252))
         };
 
-        var newItem = new DockItem
-        {
-            Type = DockItemType.App,
-            Title = entry.Title,
-            TargetPath = entry.ShortcutPath
-        };
+        var stack = new StackPanel { Margin = new Thickness(16) };
+        stack.Children.Add(new TextBlock { Text = prompt, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 8) });
+        var box = new TextBox { Text = defaultValue, Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 12) };
+        stack.Children.Add(box);
 
-        var target = targetCombo.SelectedItem as TargetChoice;
-        if (target?.GroupId is not null)
-        {
-            DockItem? grp = _workingConfig.Items.FirstOrDefault(x => x.Id == target.GroupId && x.Type == DockItemType.Group);
-            if (grp is not null)
-            {
-                grp.Children.Add(newItem);
-                RefreshItemsList();
-                TriggerPreview();
-                statusText.Text = $"✅ 「{entry.Title}」を「📁 {grp.Title}」へプレビュー追加しました（「適用して閉じる」で保存）";
-                return;
-            }
-        }
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancelBtn = new Button { Content = "キャンセル", IsCancel = true, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
+        var okBtn = new Button { Content = "作成して追加", IsDefault = true, Padding = new Thickness(14, 5, 14, 5) };
+        okBtn.Click += (_, _) => { win.DialogResult = true; win.Close(); };
+        btns.Children.Add(cancelBtn);
+        btns.Children.Add(okBtn);
+        stack.Children.Add(btns);
 
-        _workingConfig.Items.Add(newItem);
-        RefreshItemsList(_workingConfig.Items.Count - 1);
-        TriggerPreview();
-        statusText.Text = $"✅ 「{entry.Title}」をDock本体へプレビュー追加しました（「適用して閉じる」で保存）";
+        win.Content = stack;
+        win.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return win.ShowDialog() == true ? box.Text : null;
     }
+
+    // --- プリセット・アップデート確認・隠しコマンド ---
 
     private void LoadPresetBtn_Click(object sender, RoutedEventArgs e)
     {
         MessageBoxResult res = MessageBox.Show(
             this,
-            "現在の登録アイテム一覧を、このPCにインストールされているWindows便利ツール・フォルダを自動検出した\n「標準プリセット（ダウンロード / MS Office / 開発 / 設定・管理 / Classic / RDT / Snipping Tool / 電卓 / メモ帳 / Paint / OBS / Everything）」\nで置き換えますか？",
-            "Windows便利ツール プリセット読込",
+            "現在の登録アイテムを「Windows便利ツール プリセット」（ブラウザ・Office・開発・設定・Classic等）で置き換えますか？",
+            "プリセット読込",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
@@ -516,7 +664,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _workingConfig.Items = DefaultPresetService.BuildStandardItems();
+        _workingConfig.Items = DefaultPresetService.BuildDefaultItems();
         IconExtractor.ClearCache();
         RefreshItemsList();
         TriggerPreview();
@@ -528,7 +676,7 @@ public partial class SettingsWindow : Window
         UpdateCheckResult? result = UpdateCheckService.LatestCachedResult;
         if (result is { HasUpdate: true })
         {
-            UpdateBadgeText.Text = $"✨ 新バージョン v{result.LatestVersion} あり (GitHub)";
+            UpdateBadgeText.Text = $"✨ 新バージョン v{result.LatestVersion} あり (クリックで更新)";
             UpdateBadgeText.Visibility = Visibility.Visible;
             var blink = new System.Windows.Media.Animation.DoubleAnimation(1.0, 0.28, TimeSpan.FromMilliseconds(800))
             {
@@ -668,6 +816,8 @@ public partial class SettingsWindow : Window
             MessageBoxImage.Information);
     }
 
+    // --- 右ペイン: 手動追加・編集・並び替え・削除 ---
+
     private void AddAppBtn_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new ItemEditDialog(new DockItem { Type = DockItemType.App }) { Owner = this };
@@ -699,10 +849,17 @@ public partial class SettingsWindow : Window
 
     private void AddGroupBtn_Click(object sender, RoutedEventArgs e)
     {
-        _workingConfig.Items.Add(new DockItem { Type = DockItemType.Group, Title = "新しいグループ" });
+        string? name = PromptTextDialog("グループ追加", "新しいグループ名を入力してください:", "新しいグループ");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+        _workingConfig.Items.Add(new DockItem { Type = DockItemType.Group, Title = name.Trim() });
         RefreshItemsList(_workingConfig.Items.Count - 1);
         TriggerPreview();
     }
+
+    private void ItemsListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e) => EditItemBtn_Click(sender, e);
 
     private void EditItemBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -713,8 +870,20 @@ public partial class SettingsWindow : Window
         }
 
         DockItem target = _workingConfig.Items[idx];
-        if (target.Type == DockItemType.Separator || target.Type == DockItemType.Group)
+        if (target.Type == DockItemType.Separator)
         {
+            return;
+        }
+
+        if (target.Type == DockItemType.Group)
+        {
+            string? renamed = PromptTextDialog("グループ名を変更", "新しいグループ名を入力してください:", target.Title);
+            if (!string.IsNullOrWhiteSpace(renamed))
+            {
+                target.Title = renamed.Trim();
+                RefreshItemsList(idx);
+                TriggerPreview();
+            }
             return;
         }
 
@@ -767,39 +936,46 @@ public partial class SettingsWindow : Window
         TriggerPreview();
     }
 
+    // --- JSON エクスポート / インポート / 保存 ---
+
     private void ExportBtn_Click(object sender, RoutedEventArgs e)
     {
         SyncControlsToWorkingConfig();
-        var sfd = new SaveFileDialog
+        var dlg = new SaveFileDialog
         {
-            Title = "設定JSONをエクスポート",
-            Filter = "JSONファイル (*.json)|*.json",
+            Filter = "JSON ファイル (*.json)|*.json",
             FileName = "dock_config.json"
         };
-        if (sfd.ShowDialog(this) == true)
+        if (dlg.ShowDialog(this) == true)
         {
-            _configService.ExportTo(sfd.FileName, _workingConfig);
-            MessageBox.Show(this, "設定をエクスポートしました。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
+            try
+            {
+                _configService.ExportTo(dlg.FileName, _workingConfig);
+                MessageBox.Show(this, "設定JSONをエクスポートしました。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"エクスポートに失敗しました。\n{ex.Message}", "エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 
     private void ImportBtn_Click(object sender, RoutedEventArgs e)
     {
-        var ofd = new OpenFileDialog
+        var dlg = new OpenFileDialog
         {
-            Title = "設定JSONをインポート",
-            Filter = "JSONファイル (*.json)|*.json"
+            Filter = "JSON ファイル (*.json)|*.json"
         };
-        if (ofd.ShowDialog(this) == true)
+        if (dlg.ShowDialog(this) == true)
         {
             try
             {
-                DockConfig imported = _configService.ImportFrom(ofd.FileName);
+                DockConfig imported = _configService.ImportFrom(dlg.FileName);
                 CopyConfigValues(imported, _workingConfig);
                 IconExtractor.ClearCache();
                 PopulateControls();
                 TriggerPreview();
-                MessageBox.Show(this, "設定を読み込みました（プレビュー反映済み。「適用して閉じる」で保存されます）。", "インポート完了", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, "設定JSONをインポートしました（プレビュー反映済み。「適用して閉じる」で保存されます）。", "完了", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
@@ -813,7 +989,7 @@ public partial class SettingsWindow : Window
         string? dir = Path.GetDirectoryName(_configService.ConfigPath);
         if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
         {
-            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
         }
     }
 
@@ -940,23 +1116,117 @@ public partial class SettingsWindow : Window
 
     private sealed record EnumChoice<T>(T Value, string Label);
     private sealed record TargetChoice(string? GroupId, string Label);
-    private sealed record InstalledAppRow(InstalledAppEntry Entry, ImageSource Icon);
-    private sealed record PopularSiteRow(PopularWebSite Site, ImageSource Icon)
+
+    private sealed class CandidateRow : INotifyPropertyChanged
     {
-        public string Category => Site.Category;
+        private bool _isSelected;
+        private bool _isAlreadyRegistered;
+
+        public DockItemType ItemType { get; }
+        public string Title { get; }
+        public string TargetPath { get; }
+        public string Subtitle { get; }
+        public string Category { get; }
+        public string SearchKeywords { get; }
+        public ImageSource Icon { get; }
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected != value)
+                {
+                    _isSelected = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        public bool IsAlreadyRegistered
+        {
+            get => _isAlreadyRegistered;
+            set
+            {
+                if (_isAlreadyRegistered != value)
+                {
+                    _isAlreadyRegistered = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(RegisteredBadgeVisibility));
+                }
+            }
+        }
+
+        public Visibility RegisteredBadgeVisibility => IsAlreadyRegistered ? Visibility.Visible : Visibility.Collapsed;
+
+        public CandidateRow(
+            DockItemType itemType,
+            string title,
+            string targetPath,
+            string subtitle,
+            string category,
+            string searchKeywords,
+            ImageSource icon)
+        {
+            ItemType = itemType;
+            Title = title;
+            TargetPath = targetPath;
+            Subtitle = subtitle;
+            Category = category;
+            SearchKeywords = searchKeywords;
+            Icon = icon;
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void OnPropertyChanged([CallerMemberName] string? prop = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop));
     }
 
     private sealed class ItemRow
     {
         public DockItem Item { get; }
-        public string DisplayLabel => Item.Type switch
+        public ImageSource? Icon { get; }
+        public Visibility IconVisibility => Item.Type == DockItemType.Separator ? Visibility.Collapsed : Visibility.Visible;
+        public Visibility BadgeVisibility => Item.Type == DockItemType.Separator ? Visibility.Collapsed : Visibility.Visible;
+
+        public string DisplayTitle => Item.Type switch
         {
-            DockItemType.Separator => "──────── 区切り線 ────────",
-            DockItemType.Group => $"[Group] 📁 {Item.Title}   ({Item.Children.Count}件)",
-            _ => $"[{Item.Type}] {Item.Title}   ({Item.TargetPath})"
+            DockItemType.Separator => "──────────── 区切り線 ────────────",
+            DockItemType.Group => $"📁 {Item.Title}",
+            _ => Item.Title
         };
 
-        public ItemRow(DockItem item) => Item = item;
+        public string TypeBadge => Item.Type switch
+        {
+            DockItemType.Group => $"{Item.Children.Count}件",
+            DockItemType.Folder => "Folder",
+            DockItemType.Url => "URL",
+            DockItemType.App => "App",
+            _ => string.Empty
+        };
+
+        public string SubText => Item.Type switch
+        {
+            DockItemType.Separator => string.Empty,
+            DockItemType.Group => Item.Children.Count == 0
+                ? "空のグループ"
+                : string.Join(", ", Item.Children.Take(4).Select(c => c.Title)) + (Item.Children.Count > 4 ? " ..." : string.Empty),
+            _ => Item.TargetPath
+        };
+
+        public Visibility SubTextVisibility => string.IsNullOrWhiteSpace(SubText) ? Visibility.Collapsed : Visibility.Visible;
+
+        public FontWeight TitleFontWeight => Item.Type == DockItemType.Separator ? FontWeights.Normal : FontWeights.SemiBold;
+
+        public Brush TitleForeground => Item.Type == DockItemType.Separator
+            ? new SolidColorBrush(Color.FromRgb(148, 163, 184))
+            : new SolidColorBrush(Color.FromRgb(15, 23, 42));
+
+        public ItemRow(DockItem item)
+        {
+            Item = item;
+            Icon = item.Type == DockItemType.Separator ? null : IconExtractor.GetIcon(item);
+        }
     }
 }
-

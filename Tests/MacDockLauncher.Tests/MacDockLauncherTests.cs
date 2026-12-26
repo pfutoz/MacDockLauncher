@@ -1001,5 +1001,15 @@ public class RecentAndGroupTests
         Assert.Contains(apps, a =>
             a.ShortcutPath.StartsWith(InstalledAppsService.ShellAppsFolderPrefix, StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void ConfigService_ShouldUseAppDataForBaseDir_ReturnsTrueForProgramFiles()
+    {
+        string pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MacDockLauncher");
+        Assert.True(ConfigService.ShouldUseAppDataForBaseDir(pf));
+
+        string portable = Path.Combine(Path.GetTempPath(), "MacDockLauncher_Portable");
+        Assert.False(ConfigService.ShouldUseAppDataForBaseDir(portable));
+    }
 }
 

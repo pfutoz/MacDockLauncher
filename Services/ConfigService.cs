@@ -140,9 +140,47 @@ public sealed class ConfigService
         }
     }
 
+    public static bool ShouldUseAppDataForBaseDir(string? baseDir)
+    {
+        if (string.IsNullOrWhiteSpace(baseDir))
+        {
+            return true;
+        }
+
+        string normalized = Path.GetFullPath(baseDir).TrimEnd('\\') + "\\";
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        if (!string.IsNullOrWhiteSpace(pf) &&
+            normalized.StartsWith(pf.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pf86) &&
+            normalized.StartsWith(pf86.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     private static string ResolveDefaultConfigPath()
     {
         string baseDir = AppContext.BaseDirectory;
+        string appDataPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "MacDockLauncher",
+            "dock_config.json");
+
+        // Program Files 配下にインストールされている場合は、管理者権限での起動時も含め
+        // 常に %AppData%\MacDockLauncher\dock_config.json を使用する（アップデート直後の初期化防止）
+        if (ShouldUseAppDataForBaseDir(baseDir))
+        {
+            return appDataPath;
+        }
+
         string portablePath = Path.Combine(baseDir, "dock_config.json");
         try
         {
@@ -154,10 +192,7 @@ public sealed class ConfigService
         }
         catch
         {
-            string appData = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "MacDockLauncher");
-            return Path.Combine(appData, "dock_config.json");
+            return appDataPath;
         }
     }
 }
