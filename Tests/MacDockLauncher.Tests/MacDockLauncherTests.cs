@@ -992,5 +992,14 @@ public class RecentAndGroupTests
         Assert.Equal((3840 - 1000) / 2, posMain.X);
         Assert.Equal(-12, posMain.Y); // Math.Round(-10 * 1.25) = -12 (ToEven)
     }
+
+    [Fact]
+    public void InstalledAppsService_GetStartMenuApps_IncludesStoreAppsLikePaintOrNotepad()
+    {
+        var apps = InstalledAppsService.GetStartMenuApps();
+        Assert.NotEmpty(apps);
+        Assert.Contains(apps, a =>
+            a.ShortcutPath.StartsWith(InstalledAppsService.ShellAppsFolderPrefix, StringComparison.OrdinalIgnoreCase));
+    }
 }
 

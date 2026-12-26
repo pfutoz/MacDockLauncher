@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace MacDockLauncher.Services;
@@ -31,6 +33,8 @@ public sealed class InstalledAppEntry
 /// </summary>
 public static class InstalledAppsService
 {
+    public const string ShellAppsFolderPrefix = @"shell:AppsFolder\";
+
     private static readonly string[] ExcludedKeywords =
     {
         "uninstall", "アンインストール", "削除", "readme", "help", "ヘルプ", "ライセンス", "license"
@@ -120,9 +124,11 @@ public static class InstalledAppsService
             }
         }
 
-        // 2. レジストリ Run キー（HKCU / HKLM）
+        // 2. レジストリ Run キー（HKCU / HKLM ＋ 32bit WOW6432Node）
         ScanRunRegistryKey(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Run", "自動起動 (現在ユーザー)", seenKeys, result);
         ScanRunRegistryKey(Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Run", "自動起動 (システム共通)", seenKeys, result);
+        ScanRunRegistryKey(Registry.CurrentUser, @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "自動起動 (32bit・ユーザー)", seenKeys, result);
+        ScanRunRegistryKey(Registry.LocalMachine, @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "自動起動 (32bit・システム)", seenKeys, result);
 
         return result
             .OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)
@@ -148,9 +154,164 @@ public static class InstalledAppsService
             ScanDirectory(rootDir, AppSourceKind.StartMenu, fixedCategory: null, seenTitles, result);
         }
 
+        // Windows 11 ストアアプリ / MSIX（ペイント、メモ帳、電卓、Snipping Tool、ターミナル等）を shell:AppsFolder から補完
+        ScanShellAppsFolder(seenTitles, result);
+
         return result
             .OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
+
+    /// <summary>
+    /// Win32 の SHGetKnownFolderItem(FOLDERID_AppsFolder) + IEnumShellItems で
+    /// .lnk を持たない Windows 11 ストアアプリ（ペイント、メモ帳、電卓、ターミナル等）を直接列挙します。
+    /// </summary>
+    private static void ScanShellAppsFolder(HashSet<string> seenTitles, List<InstalledAppEntry> result)
+    {
+        var collected = new List<(string Name, string Aumid)>();
+
+        void Enumerate()
+        {
+            IShellItem? appsFolder = null;
+            IEnumShellItems? enumerator = null;
+            try
+            {
+                Guid folderIdAppsFolder = new("1e87508d-89c2-42f0-8a7e-645a0f50ca58");
+                Guid iidShellItem = typeof(IShellItem).GUID;
+                int hr = SHGetKnownFolderItem(ref folderIdAppsFolder, 0, IntPtr.Zero, ref iidShellItem, out appsFolder);
+                if (hr != 0 || appsFolder is null)
+                {
+                    return;
+                }
+
+                Guid bhidEnumItems = new("94f60519-2850-4924-aa5a-d15e84868039");
+                Guid iidEnumShellItems = typeof(IEnumShellItems).GUID;
+                hr = appsFolder.BindToHandler(IntPtr.Zero, ref bhidEnumItems, ref iidEnumShellItems, out enumerator);
+                if (hr != 0 || enumerator is null)
+                {
+                    return;
+                }
+
+                while (enumerator.Next(1, out IShellItem? child, out uint fetched) == 0 && fetched == 1 && child is not null)
+                {
+                    try
+                    {
+                        string? name = null;
+                        string? aumid = null;
+                        if (child.GetDisplayName(SIGDN_NORMALDISPLAY, out IntPtr pName) == 0 && pName != IntPtr.Zero)
+                        {
+                            name = Marshal.PtrToStringUni(pName);
+                            Marshal.FreeCoTaskMem(pName);
+                        }
+                        if (child.GetDisplayName(SIGDN_PARENTRELATIVEPARSING, out IntPtr pAumid) == 0 && pAumid != IntPtr.Zero)
+                        {
+                            aumid = Marshal.PtrToStringUni(pAumid);
+                            Marshal.FreeCoTaskMem(pAumid);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(aumid))
+                        {
+                            collected.Add((name.Trim(), aumid.Trim()));
+                        }
+                    }
+                    catch
+                    {
+                        // 個別項目の失敗は無視
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(child);
+                    }
+                }
+            }
+            catch
+            {
+                // 列挙失敗時はスキップ
+            }
+            finally
+            {
+                if (enumerator is not null) Marshal.ReleaseComObject(enumerator);
+                if (appsFolder is not null) Marshal.ReleaseComObject(appsFolder);
+            }
+        }
+
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            Enumerate();
+        }
+        else
+        {
+            var sta = new Thread(Enumerate) { IsBackground = true };
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.Start();
+            sta.Join(TimeSpan.FromSeconds(5));
+        }
+
+        foreach ((string name, string aumid) in collected)
+        {
+            if (IsExcluded(name) ||
+                aumid.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                aumid.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!seenTitles.Add(name))
+            {
+                continue;
+            }
+
+            result.Add(new InstalledAppEntry
+            {
+                Title = name,
+                ShortcutPath = ShellAppsFolderPrefix + aumid,
+                Category = "Windows / ストアアプリ",
+                Source = AppSourceKind.StartMenu
+            });
+        }
+    }
+
+    private const uint SIGDN_NORMALDISPLAY = 0x00000000;
+    private const uint SIGDN_PARENTRELATIVEPARSING = 0x80018001;
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderItem(
+        ref Guid rfid,
+        uint dwFlags,
+        IntPtr hToken,
+        ref Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItem? ppv);
+
+    [ComImport]
+    [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem
+    {
+        [PreserveSig]
+        int BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IEnumShellItems? ppv);
+        [PreserveSig]
+        int GetParent(out IShellItem ppsi);
+        [PreserveSig]
+        int GetDisplayName(uint sigdnName, out IntPtr ppszName);
+        [PreserveSig]
+        int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+        [PreserveSig]
+        int Compare(IShellItem psi, uint hint, out int piOrder);
+    }
+
+    [ComImport]
+    [Guid("70629033-e363-4a28-a567-0db78006e6d7")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IEnumShellItems
+    {
+        [PreserveSig]
+        int Next(uint celt, [MarshalAs(UnmanagedType.Interface)] out IShellItem? rgelt, out uint pceltFetched);
+        [PreserveSig]
+        int Skip(uint celt);
+        [PreserveSig]
+        int Reset();
+        [PreserveSig]
+        int Clone(out IEnumShellItems ppenum);
     }
 
     /// <summary>プリセット自動検出用: スタートメニューを中心にインストール済みアプリを取得します。</summary>

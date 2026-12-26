@@ -404,6 +404,17 @@ public static class IconExtractor
             }
         }
 
+        // Windows 11 ストアアプリ / MSIX (shell:AppsFolder\<AUMID>) のネイティブ高解像度アイコン取得
+        if (!string.IsNullOrWhiteSpace(item.TargetPath) &&
+            item.TargetPath.StartsWith(InstalledAppsService.ShellAppsFolderPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            ImageSource? appIcon = TryExtractShellItemImage(item.TargetPath, 256);
+            if (appIcon is not null)
+            {
+                return appIcon;
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(item.TargetPath) &&
             (File.Exists(item.TargetPath) || Directory.Exists(item.TargetPath)))
         {
@@ -672,6 +683,85 @@ public static class IconExtractor
 
     [DllImport("shell32.dll", EntryPoint = "#727")]
     private static extern int SHGetImageList(int iImageList, ref Guid riid, out IImageList? ppv);
+
+    private static ImageSource? TryExtractShellItemImage(string parsingName, int sizePx)
+    {
+        try
+        {
+            Guid iidFactory = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+            int hr = SHCreateItemFromParsingName(parsingName, IntPtr.Zero, ref iidFactory, out IShellItemImageFactory? factory);
+            if (hr != 0 || factory is null)
+            {
+                return null;
+            }
+
+            IntPtr hBitmap = IntPtr.Zero;
+            try
+            {
+                var sz = new SIZE { cx = sizePx, cy = sizePx };
+                hr = factory.GetImage(sz, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, out hBitmap);
+                if (hr != 0 || hBitmap == IntPtr.Zero)
+                {
+                    hr = factory.GetImage(sz, SIIGBF_BIGGERSIZEOK, out hBitmap);
+                }
+
+                if (hr != 0 || hBitmap == IntPtr.Zero)
+                {
+                    return null;
+                }
+
+                BitmapSource src = Imaging.CreateBitmapSourceFromHBitmap(
+                    hBitmap,
+                    IntPtr.Zero,
+                    Int32Rect.Empty,
+                    BitmapSizeOptions.FromEmptyOptions());
+                src.Freeze();
+                return src;
+            }
+            finally
+            {
+                if (hBitmap != IntPtr.Zero)
+                {
+                    DeleteObject(hBitmap);
+                }
+                Marshal.ReleaseComObject(factory);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private const uint SIIGBF_BIGGERSIZEOK = 0x00000001;
+    private const uint SIIGBF_ICONONLY = 0x00000004;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SIZE
+    {
+        public int cx;
+        public int cy;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName(
+        [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+        IntPtr pbc,
+        ref Guid riid,
+        out IShellItemImageFactory? ppv);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [ComImport]
+    [Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemImageFactory
+    {
+        [PreserveSig]
+        int GetImage(SIZE size, uint flags, out IntPtr phbm);
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

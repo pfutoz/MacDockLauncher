@@ -28,6 +28,17 @@ public static class ItemLauncher
             return null;
         }
 
+        if (item.TargetPath.StartsWith(InstalledAppsService.ShellAppsFolderPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var shellPsi = new ProcessStartInfo("explorer.exe", item.TargetPath)
+            {
+                UseShellExecute = true
+            };
+            Process? shellProc = Process.Start(shellPsi);
+            RecentHistoryService.RecordLaunch(item);
+            return shellProc;
+        }
+
         var psi = new ProcessStartInfo
         {
             FileName = item.TargetPath,
